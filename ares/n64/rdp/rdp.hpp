@@ -126,7 +126,12 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    writeOnlySpanWide = 2.8;  //the same for a colour image wider than 320 pixels (the MGC 2011 demo's 640x480)
     f64    writeOnlyTri = 5.0;       //extra clocks per write-only triangle: edges (+5), shade words (+7), texture words (+30)
     f64    writeOnlyShade = 7.0;
-    f64    writeOnlyTexture = 30.0;       //clocks per span of an anti-aliased 1-cycle primitive (rdp_timing v24)
+    f64    writeOnlyTexture = 30.0;
+    f64    sameBankNarrow = 1.10;    //depth-tested span with the depth buffer in the colour buffer's megabyte of RDRAM, up to 8 px (rdp_timing v35)
+    f64    sameBank1 = 1.20;         //the same, wider spans, 1-cycle
+    f64    sameBank2 = 1.165;        //the same, wider spans, 2-cycle
+    f64    loadStride = 1.2;         //extra clocks per Load_Tile row when the source rows are 512..1023 bytes apart (rdp_timing v34)
+    f64    loadStrideWide = 2.3;     //the same, 1024 bytes or more
     n1     atomicPrim;             //Set_Other_Modes bits the model needs beyond the cycle type and depth/image read
     n1     antialias;
     u64    frameZPixels;           //depth-tested pixels drawn since the last Sync_Full
@@ -139,6 +144,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
     n2     colorSize;              //0=4bpp 1=8bpp 2=16bpp 3=32bpp
     n10    colorWidth;
     n26    colorAddress;
+    n26    depthAddress;           //Set_Mask_Image
     n2     textureSize;
     n10    textureWidth;
     n26    textureAddress;

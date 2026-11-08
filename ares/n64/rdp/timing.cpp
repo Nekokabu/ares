@@ -63,6 +63,8 @@ auto RDP::timingReset() -> void {
   timing.atomicCost = t.atomicCost; timing.aaSpanCost = t.aaSpanCost;
   timing.writeOnlySpan = t.writeOnlySpan; timing.writeOnlySpanWide = t.writeOnlySpanWide;
   timing.writeOnlyTri = t.writeOnlyTri; timing.writeOnlyShade = t.writeOnlyShade; timing.writeOnlyTexture = t.writeOnlyTexture;
+  timing.sameBankNarrow = t.sameBankNarrow; timing.sameBank1 = t.sameBank1; timing.sameBank2 = t.sameBank2;
+  timing.loadStride = t.loadStride; timing.loadStrideWide = t.loadStrideWide;
   timing.colorSize = 2;
   timing.colorWidth = 319;
   timing.textureSize = 2;
@@ -203,7 +205,16 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels) -> f64 {
   f64 pipe = pixels * timing.pipeCycles;
   if(cost < pipe) cost = pipe;
   cost *= timingScale(timing.memoryBound);
-  if(timing.memoryBound) cost += timing.spanPenalty;
+  if(timing.memoryBound) {
+    cost += timing.spanPenalty;
+    if(timing.zCompare || timing.zUpdate) {
+      //the depth buffer in the same megabyte of RDRAM as the colour buffer: every depth-tested span costs
+      //10% more up to 8 pixels and 16.5% (2-cycle) / 20% (1-cycle) more beyond, whatever the distance inside
+      //the megabyte (rdp_timing v24/v35); 4 MiB games commonly place both in the same megabyte
+      u32 depthRow = timing.depthAddress + y * (timing.colorWidth + 1) * 2;
+      if((depthRow >> 20) == (address >> 20)) cost *= w <= 8 ? timing.sameBankNarrow : timing.cycleType ? timing.sameBank2 : timing.sameBank1;
+    }
+  }
   else if(timing.cycleType < 2) {
     //write-only 1/2-cycle spans (no image read, no depth) cost a little more than the tables on the
     //console: +1.2 clocks per span into a 320-pixel-wide colour image and +2.8 into a 640-pixel-wide
@@ -424,7 +435,10 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
     u32 rowBytes = texelBytes2(w) >> 1;
     u32 address  = timing.textureAddress + t0 * stride + (texelBytes2(s0) >> 1);
     if(h > 1024) h = 1024;  //guard against garbage
-    timingAdd(rdp_tm_load_tile(address, stride, rowBytes, h) * timingScale(false));
+    //rows of the source image further apart than 512 / 1024 bytes cost 1.2 / 2.3 clocks more each (rdp_timing v34: a 32x32
+    //RGBA16 tile out of a 320-pixel-wide image +4.8%, out of a 640-pixel-wide one +8.5%)
+    f64 strideCost = stride >= 1024 ? timing.loadStrideWide : stride >= 512 ? timing.loadStride : 0.0;
+    timingAdd((rdp_tm_load_tile(address, stride, rowBytes, h) + strideCost * h) * timingScale(false));
   } break;
 
   case 0x36: { //Fill_Rectangle
@@ -437,6 +451,11 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
     timing.textureSize    = n2(op >> 51);
     timing.textureWidth   = n10(op >> 32);
     timing.textureAddress = n26(op >> 0);
+    timingAdd(state);
+  } break;
+
+  case 0x3e: { //Set_Mask_Image
+    timing.depthAddress = n26(op >> 0);
     timingAdd(state);
   } break;
 

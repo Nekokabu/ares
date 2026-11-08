@@ -24,6 +24,7 @@ auto RDP::serialize(serializer& s) -> void {
   s(timing.colorSize);
   s(timing.colorWidth);
   s(timing.colorAddress);
+  s(timing.depthAddress);
   s(timing.textureSize);
   s(timing.textureWidth);
   s(timing.textureAddress);
