@@ -256,6 +256,19 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
     f64 xMinor = yc < fym ? fxm + fdxmdy * (yc - fyh) : fxl + fdxldy * (yc - fym);
     f64 x0 = xMajor < xMinor ? xMajor : xMinor;
     f64 x1 = xMajor < xMinor ? xMinor : xMajor;
+    //the RDP walks each row as four sub-scanlines and the span it writes runs from the leftmost to the
+    //rightmost edge position among them, so a slanted edge widens the span: on the console a triangle whose
+    //edges move 8 px per row costs like one 6 px wider (rdp_timing v36), and the games' lists come out
+    //1-3% dearer than the centre-line width says (v37/v38)
+    for(s32 k = 0; k < 4; k++) {
+      f64 ys = row + 0.125 + 0.25 * k;
+      if(ys < fyh || ys >= fyl) continue;
+      f64 a = fxh + fdxhdy * (ys - fyh);
+      f64 b = ys < fym ? fxm + fdxmdy * (ys - fyh) : fxl + fdxldy * (ys - fym);
+      if(a > b) { f64 t = a; a = b; b = t; }
+      if(a < x0) x0 = a;
+      if(b > x1) x1 = b;
+    }
     if(x0 < timing.scissorX0) x0 = timing.scissorX0;
     if(x1 > timing.scissorX1) x1 = timing.scissorX1;
     if(x1 <= x0) continue;
