@@ -101,7 +101,8 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //every VI mode on an NTSC console (rdp_timing v12/v15): AA mode 3 (replicate, one line fetched per
     //output line) +0.4%, mode 2 (resample) +3%, modes 0/1 (anti-aliased with divot: three lines per output
     //line) +11.7% at 320x16-bit, +32% at 640x16-bit; mode 2 does not grow with the line (1280 pixels: +3%)
-    f64    viFactorAA3 = 1.004, viFactorAA2 = 1.03, viFactorAA0 = 1.117;
+    f64    viFactorAA3 = 1.004, viFactorAA2 = 1.03, viFactorAA0 = 1.14;  //read-modify-write spans only (rdp_timing v40: write-only spans, fills and TMEM loads are unaffected by the VI in every mode)
+    f64    viWidthScaleAA2 = 0.33; //AA 2 (resample only) grows more slowly with the line: x1.06 at 2560 bytes (the MGC 2011 demo's 640x480 VI_WIDTH 1280), v40
     f64    viWidthScale = 1.77;    //AA 0/1: the factor over 1 grows by this per 640 bytes of line above 640: (1.324-1)/(1.117-1) = 1 + 1.77*(1280/640-1)
     f64    viContendScale = 2.4;   //the per-transfer losses below grow with the VI factor: 1 + 0.117*2.4 at 320x16 AA0 (task_timing v20b: a
                                    //CPU line fill costs the RDP 10.4 clocks with the VI off and 13.3 in the game's VI mode; v12 x1.25, v17 x1.42)
