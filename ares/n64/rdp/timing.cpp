@@ -56,7 +56,7 @@ auto RDP::timingReset() -> void {
   timing.spanPenalty = t.spanPenalty;
   timing.contendCpu = t.contendCpu; timing.contendCpuI = t.contendCpuI; timing.contendCpuW = t.contendCpuW; timing.contendCpuU = t.contendCpuU;
   timing.viFactorAA3 = t.viFactorAA3; timing.viFactorAA2 = t.viFactorAA2; timing.viFactorAA0 = t.viFactorAA0;
-  timing.viWidthScale = t.viWidthScale; timing.viWidthScaleAA2 = t.viWidthScaleAA2; timing.viContendScale = t.viContendScale;
+  timing.viWidthScale = t.viWidthScale; timing.viContendScale = t.viContendScale;
   timing.contendDma = t.contendDma; timing.contendDmaBase = t.contendDmaBase;
   timing.zPassFraction = t.zPassFraction;
   timing.zPassAuto = t.zPassAuto; timing.zFailWidth = t.zFailWidth;
@@ -141,16 +141,12 @@ auto RDP::viModeFactor() -> f64 {
   f64 f = vi.io.antialias == 3 ? timing.viFactorAA3 : vi.io.antialias == 2 ? timing.viFactorAA2 : timing.viFactorAA0;
   u32 bytes = ((u32)vi.io.width ? (u32)vi.io.width : 320u) * (vi.io.colorDepth == 3 ? 4u : 2u);
   if(bytes > 640 && vi.io.antialias < 2) f = 1.0 + (f - 1.0) * (1.0 + timing.viWidthScale * ((f64)bytes / 640.0 - 1.0));
-  else if(bytes > 640 && vi.io.antialias == 2) f = 1.0 + (f - 1.0) * (1.0 + timing.viWidthScaleAA2 * ((f64)bytes / 640.0 - 1.0));
   return f;
 }
 
 //what a span or load costs in a running game relative to the idle-console tables
 auto RDP::timingScale(bool memoryBound) -> f64 {
   f64 f = memoryBound ? timing.contentionZ : timing.contentionPlain;
-  //the VI's framebuffer fetch slows only the spans that read the colour or depth buffer back: write-only spans,
-  //fills and TMEM loads take the same time in every VI mode on the console (rdp_timing v40)
-  if(!memoryBound) return f;
   return f * viModeFactor();
 }
 
