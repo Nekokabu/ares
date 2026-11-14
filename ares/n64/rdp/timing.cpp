@@ -77,6 +77,7 @@ auto RDP::timingReset() -> void {
 //queue 'cycles' RDP clocks of work (3 system clocks per RDP clock)
 auto RDP::timingAdd(f64 cycles) -> void {
   if(!timing.enable || cycles <= 0.0) return;
+  cycles *= timing.calibration;
   timing.frameCycles += (u64)cycles;
   timing.accumulated += cycles * 3.0;
   u64 work = (u64)timing.accumulated;
@@ -87,6 +88,7 @@ auto RDP::timingAdd(f64 cycles) -> void {
 
 //another bus master held RDRAM for 'cycles' RDP clocks while the RDP had work in flight:
 //everything queued, including the Sync_Full interrupts already waiting, completes that much later
+//(real clocks: the losses in rdp.hpp are stated as measured, without the calibration of the list prices)
 auto RDP::timingDelay(f64 cycles) -> void {
   if(!timing.enable || cycles <= 0.0 || timing.pending == 0 || command.freeze) return;
   timing.accumulated += cycles * 3.0;

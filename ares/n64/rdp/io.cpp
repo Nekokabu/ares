@@ -120,7 +120,7 @@ auto RDP::writeWord(u32 address, u32 data_, Thread& thread) -> void {
     if(data.bit(6) && !command.crashed) command.tmemBusy = 0;
     if(data.bit(7) && !command.crashed) command.pipeBusy = 0;
     if(data.bit(8) && !command.crashed) command.bufferBusy = 0;
-    if(data.bit(9)) command.clock = (Thread::clock - thread.clock) / 3;
+    if(data.bit(9)) { command.clock = (Thread::clock - thread.clock) / 3; timing.clockRemainder = 0; }
   }
 
   if(address == 4) {

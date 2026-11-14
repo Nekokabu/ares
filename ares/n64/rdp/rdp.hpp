@@ -94,6 +94,12 @@ struct RDP : Thread, Memory::RCP<RDP> {
   struct Timing {
     //tunables
     bool   enable = true;
+    //every price of a command, span and primitive below was fitted to DPC_CLOCK as the test ROMs read it, on the
+    //console and in ares. Up to series v15 ares' register dropped the remainder of every step (rdp.cpp) and read
+    //1.72% low in the ROMs' polling loop, so the fitted prices are that much too long in real clocks. With the
+    //register fixed, this factor leaves every replayed list where it was against the console (rdp_timing v29:
+    //+0.005% on average) and makes the time the RDP really takes agree with what the ROMs report.
+    f64    calibration = 0.9828;
     //the other bus masters are charged as they happen (timingDelay) instead of a fixed factor
     f64    contentionZ = 1.0;      //scale on read-modify-write spans (image read / depth) beyond the per-transfer charges below
     f64    contentionPlain = 1.0;  //the same for write-only spans (plain 1/2-cycle, fill, copy) and TMEM loads
@@ -105,17 +111,25 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    viWidthScale = 1.77;    //AA 0/1: the factor over 1 grows by this per 640 bytes of line above 640: (1.324-1)/(1.117-1) = 1 + 1.77*(1280/640-1)
     f64    viContendScale = 2.4;   //the per-transfer losses below grow with the VI factor: 1 + 0.117*2.4 at 320x16 AA0 (task_timing v20b: a
                                    //CPU line fill costs the RDP 10.4 clocks with the VI off and 13.3 in the game's VI mode; v12 x1.25, v17 x1.42)
-    //RDP clocks lost to each transfer of another bus master while it has work in flight (rdp_timing v10, RDP drawing a game list):
-    f64    contendCpu = 10.0;      //a CPU data cache line fill (16 bytes): 10.4 with the VI off under a real task (task_timing v20b), 9.7 (v17), 11.7 (v10)
-    f64    contendCpuI = 8.5;      //a CPU instruction cache line fill (32 bytes)
-    f64    contendCpuW = 1.0;      //a CPU data cache write-back (16 bytes; rdp_timing v17: a random load+store loop costs the RDP about two fills' worth, not two fills and two write-backs)
-    f64    contendCpuU = 4.0;      //an uncached CPU write (rdp_timing v17: 2.7 with the VI off, 5 in the games' VI mode)
+    //RDP clocks lost to each transfer of another bus master while it has work in flight (real clocks, not scaled by
+    //'calibration'). The CPU's four are rdp_timing v42 (the CPU loading the bus beside nine replayed game lists, VI off)
+    //read again with the fixed DPC_CLOCK: the console loses 10.39 clocks per dependent data cache fill, 6.38 per
+    //instruction cache fill, 13.63 per random store (a fill and a write-back), 23.56 per iteration of the mixed loop
+    //and 2.58 per uncached write; these values give 10.46 / 6.27 / 13.53 / 23.24 / 2.62
+    f64    contendCpu = 10.4;      //a CPU data cache line fill (16 bytes): also 10.4 with the VI off under a real task (task_timing v20b)
+    f64    contendCpuI = 5.8;      //a CPU instruction cache line fill (32 bytes)
+    f64    contendCpuW = 5.0;      //a CPU data cache write-back (16 bytes)
+    f64    contendCpuU = 2.6;      //an uncached CPU write
     f64    contendDma = 1.2;       //per 8 bytes of SP DMA, plus contendDmaBase per transfer: the RDP only gets about 36 clocks of
                                    //bus between two back-to-back DMAs whatever their size (rsp_timing v19b: 8 B 6, 64 B 10, 512 B 76, 3.5 KiB 549)
     f64    contendDmaBase = 9.0;   //an isolated transfer costs a few clocks more than a back-to-back one: F3DEX2's 1164 DMAs per frame
                                    //(168 B list fetches, 344 B output flushes, vertex and matrix loads) cost the RDP 51 clocks each with the VI
                                    //off (task_timing v20b: 0.057 VI per frame; the v19b rule gives 45, this 48) and 47-71 in the game's VI mode
-                                   //depending on the console (PAL/NTSC); the contendScale factor (x1.28) sits between the two
+                                   //depending on the console (PAL/NTSC); the contendScale factor (x1.28) sits between the two.
+                                   //Transfers the CPU starts beside a replayed list cost less (rdp_timing v52: reads 3.5 + 1.11 per
+                                   //8 bytes, writes 2.4 + 1.07, slightly more after a pause; v42: 9.2 at 64 B, 72 at 512 B), but a
+                                   //microcode feeding the RDP through an output buffer costs it what these two give or more (v41:
+                                   //343-384 clocks per 1 KiB read + write, 347-369 here), so they stay until the two are told apart
     f64    spanPenalty = 15.0;     //extra clocks per read-modify-write span of a primitive placed anywhere but right after the previous one (rdp_timing v9: the game lists need 15 on top of the stacked-primitive tables)
     f64    zPassFraction = 0.75;   //share of depth-tested pixels that pass (estimated from overdraw when zPassAuto)
     bool   zPassAuto = true;
@@ -162,6 +176,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
     bool   memoryBound;            //'mode' reads the color or depth buffer for every pixel
     f64    pipeCycles;             //pixel-pipeline floor per pixel for 'mode'
     f64    accumulated;            //fractional RDP clocks not yet submitted
+    u32    clockRemainder = 0;     //system clocks not yet counted in DPC_CLOCK
 
     //work accounting, in system clocks (3 per RDP clock)
     u64    submitted;              //total work submitted

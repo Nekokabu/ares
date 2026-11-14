@@ -264,7 +264,9 @@ struct RSP : Thread, Memory::RCP<RSP> {
   //an SP DMA takes 38 RSP cycles plus 0.15 per byte on hardware (rsp_timing v16/v19b: 8 B 38, 64 B 44,
   //256 B 70, 512 B 108, 1 KiB 186, 3.5 KiB 581; writes to RDRAM 32 + 0.145/B), in system clocks (3 per
   //RSP cycle): 114 + 3.6 per 8 bytes
-  enum : u32 { DmaClocksPerTransfer = 114 };
+  //rdp_timing v52 (RDP idle, 64 B - 1 KiB): a write to RDRAM is over 7 CPU count ticks (28 system clocks) sooner
+  //than a read of the same length
+  enum : u32 { DmaClocksPerTransfer = 114, DmaClocksPerWrite = 86 };
   static constexpr auto dmaClocks(u32 length) -> u32 { return (length + 8) * 9 / 20; }  //3.6 per 8 bytes
   //the DMA shares RDRAM with the VI and the CPU (rsp_timing v19): in the games' 320x240 AA modes it takes
   //18% longer (4% in the ROM's replicate mode), and every CPU cache line transfer that overlaps it delays

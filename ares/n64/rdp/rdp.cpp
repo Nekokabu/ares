@@ -39,7 +39,12 @@ auto RDP::main() -> void {
       clocks = timingStep(clocks);
     }
     step(clocks);
-    command.clock += clocks / 3;
+    //DPC_CLOCK counts RCP clocks (3 system clocks). The steps above are bounded by the work in flight, so the
+    //remainder of each has to carry over: dropping it made the register run 1.7-2.5% slow whenever the RDP was
+    //drawing (rdp_timing v52: DPC_CLOCK over the CPU's count is 1.0006 on the console)
+    timing.clockRemainder += clocks;
+    command.clock += timing.clockRemainder / 3;
+    timing.clockRemainder %= 3;
   }
 }
 
