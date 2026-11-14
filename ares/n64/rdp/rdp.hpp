@@ -82,7 +82,8 @@ struct RDP : Thread, Memory::RCP<RDP> {
   auto viModeFactor() -> f64;
   auto contendScale() -> f64;
   auto timingSpan(s32 x, s32 y, u32 pixels) -> f64;
-  auto timingAdd(f64 cycles) -> void;
+  auto timingAdd(f64 cycles, f64 measured = 0.0) -> void;
+  auto timingPlacement(s32 row) -> f64;
   auto timingDelay(f64 cycles) -> void;
 
   //serialization.cpp
@@ -100,6 +101,16 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //register fixed, this factor leaves every replayed list where it was against the console (rdp_timing v29:
     //+0.005% on average) and makes the time the RDP really takes agree with what the ROMs report.
     f64    calibration = 0.9828;
+    //RDP clocks a primitive (triangle or rectangle) loses when its command words are read from the megabyte of
+    //RDRAM it draws into (rdp_timing v53, four game lists moved next to their colour / depth buffer and elsewhere):
+    //the colour buffer's megabyte 20951 clocks over 2206 primitives, 7946 / 911, 11631 / 909, 9134 / 1227 (9.5
+    //each overall); the depth buffer's megabyte 3715 over 368 primitives that use depth, 9838 / 866, 9690 / 1179
+    //(9.6), nothing for a list without depth; another megabyte: within 0.2k clocks of each other
+    f64    listColor = 9.5;
+    f64    listDepth = 9.6;
+    //the same when the VI shows a buffer in the megabyte of the command list: 11998 / 2206 and 4590 / 911 in the
+    //MGC demo's mode (AA mode 2: 5.3), 12971 / 909 and 4522 / 1227 in the games' 320x240 modes (AA mode 0: 8.2)
+    f64    listVi = 5.3, listViAA = 8.2;
     //the other bus masters are charged as they happen (timingDelay) instead of a fixed factor
     f64    contentionZ = 1.0;      //scale on read-modify-write spans (image read / depth) beyond the per-transfer charges below
     f64    contentionPlain = 1.0;  //the same for write-only spans (plain 1/2-cycle, fill, copy) and TMEM loads

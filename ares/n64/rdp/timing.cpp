@@ -75,9 +75,9 @@ auto RDP::timingReset() -> void {
 }
 
 //queue 'cycles' RDP clocks of work (3 system clocks per RDP clock)
-auto RDP::timingAdd(f64 cycles) -> void {
-  if(!timing.enable || cycles <= 0.0) return;
-  cycles *= timing.calibration;
+auto RDP::timingAdd(f64 cycles, f64 measured) -> void {
+  if(!timing.enable || cycles + measured <= 0.0) return;
+  cycles = cycles * timing.calibration + measured;  //'measured' is in real clocks already
   timing.frameCycles += (u64)cycles;
   timing.accumulated += cycles * 3.0;
   u64 work = (u64)timing.accumulated;
@@ -277,6 +277,24 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels) -> f64 {
   return cost;
 }
 
+//a primitive whose command words are read from the megabyte of RDRAM it then draws into costs more, as if that
+//megabyte's open row were lost once each way (rdp_timing v53: the same list read from the megabyte of its colour
+//buffer, of its depth buffer and from two others). The VI reading its picture from the megabyte of the command
+//list costs the command fetch in the same way. Where the RSP's output buffer is makes no other difference.
+auto RDP::timingPlacement(s32 row) -> f64 {
+  if(command.source) return 0.0;  //XBUS: the commands come from DMEM
+  u32 pixel = timing.colorSize == 3 ? 4 : timing.colorSize == 2 ? 2 : 1;
+  u32 width = timing.colorWidth + 1;
+  u32 y = row < 0 ? 0 : row;
+  u32 list = (u32)command.current >> 20;
+  bool depth = timing.cycleType < 2 && (timing.zCompare || timing.zUpdate);
+  f64 clocks = 0.0;
+  if(list == (timing.colorAddress + y * width * pixel & 0xffffff) >> 20) clocks += timing.listColor;
+  if(depth && list == (timing.depthAddress + y * width * 2 & 0xffffff) >> 20) clocks += timing.listDepth;
+  if(vi.active() && list == (vi.io.dramAddress & 0xffffff) >> 20) clocks += vi.io.antialias < 2 ? timing.listViAA : timing.listVi;
+  return clocks;
+}
+
 auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer) -> void {
   //edge coefficients: Y in 11.2 signed fixed point, X in 16.16 signed fixed point
   auto s14 = [](u64 v) -> s32 { s32 r = v & 0x3fff; if(r & 0x2000) r -= 0x4000; return r; };
@@ -398,7 +416,7 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
     if(rowsAbove && !rowsInside) cycles = 16.0 + timing.rowAbove * rowsAbove + (timing.atomicPrim ? 43.0 : 0.0);
     if(cycles < least) cycles = least;
   }
-  timingAdd(cycles);
+  timingAdd(cycles, timingPlacement(rowStart));
 }
 
 auto RDP::timingRectangle(s32 x0, s32 y0, s32 x1, s32 y1, bool fill) -> void {
@@ -415,7 +433,7 @@ auto RDP::timingRectangle(s32 x0, s32 y0, s32 x1, s32 y1, bool fill) -> void {
     for(s32 row = py0; row < py1; row++) cycles += timingSpan(px0, row, width);
   }
   cycles += rdp_tm_prim_overhead((enum rdp_tm_mode)timing.mode, width ? width : 1);
-  timingAdd(cycles);
+  timingAdd(cycles, timingPlacement(py0));
 }
 
 auto RDP::timingSyncFull() -> void {
