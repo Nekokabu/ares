@@ -38,6 +38,7 @@ auto AI::sample() -> void {
   if(io.dmaCount && io.dmaLength[0] && io.dmaEnable) {
     io.dmaAddress[0].bit(13,23) += io.dmaAddressCarry;
     auto data = rdram.ram.read<Word>(io.dmaAddress[0], RBusDevice::AI_DMA);
+    rdp.timingAudio(io.dmaAddress[0]);  //the RDP loses the bus for the fetch
     dac.left  = (s16)(data >> 16) / 32768.0;
     dac.right = (s16)(data >>  0) / 32768.0;
 

@@ -84,6 +84,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
   auto timingSpan(s32 x, s32 y, u32 pixels) -> f64;
   auto timingAdd(f64 cycles, f64 measured = 0.0) -> void;
   auto timingPlacement(s32 row) -> f64;
+  auto timingAudio(u32 address) -> void;
   auto timingDelay(f64 cycles) -> void;
 
   //serialization.cpp
@@ -111,6 +112,9 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //the same when the VI shows a buffer in the megabyte of the command list: 11998 / 2206 and 4590 / 911 in the
     //MGC demo's mode (AA mode 2: 5.3), 12971 / 909 and 4522 / 1227 in the games' 320x240 modes (AA mode 0: 8.2)
     f64    listVi = 5.3, listViAA = 8.2;
+    //RDP clocks lost to each sample the AI fetches from RDRAM (rdp_timing v54: 28458 clocks over 10473 samples
+    //with the buffer in an unrelated megabyte, 27807 / 4706 in the colour buffer's, 25571 / 4706 in the command list's)
+    f64    audioSample = 2.7, audioSampleColor = 5.9, audioSampleList = 5.4;
     //the other bus masters are charged as they happen (timingDelay) instead of a fixed factor
     f64    contentionZ = 1.0;      //scale on read-modify-write spans (image read / depth) beyond the per-transfer charges below
     f64    contentionPlain = 1.0;  //the same for write-only spans (plain 1/2-cycle, fill, copy) and TMEM loads
@@ -131,16 +135,14 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    contendCpuI = 5.8;      //a CPU instruction cache line fill (32 bytes)
     f64    contendCpuW = 5.0;      //a CPU data cache write-back (16 bytes)
     f64    contendCpuU = 2.6;      //an uncached CPU write
-    f64    contendDma = 1.2;       //per 8 bytes of SP DMA, plus contendDmaBase per transfer: the RDP only gets about 36 clocks of
-                                   //bus between two back-to-back DMAs whatever their size (rsp_timing v19b: 8 B 6, 64 B 10, 512 B 76, 3.5 KiB 549)
-    f64    contendDmaBase = 9.0;   //an isolated transfer costs a few clocks more than a back-to-back one: F3DEX2's 1164 DMAs per frame
-                                   //(168 B list fetches, 344 B output flushes, vertex and matrix loads) cost the RDP 51 clocks each with the VI
-                                   //off (task_timing v20b: 0.057 VI per frame; the v19b rule gives 45, this 48) and 47-71 in the game's VI mode
-                                   //depending on the console (PAL/NTSC); the contendScale factor (x1.28) sits between the two.
-                                   //Transfers the CPU starts beside a replayed list cost less (rdp_timing v52: reads 3.5 + 1.11 per
-                                   //8 bytes, writes 2.4 + 1.07, slightly more after a pause; v42: 9.2 at 64 B, 72 at 512 B), but a
-                                   //microcode feeding the RDP through an output buffer costs it what these two give or more (v41:
-                                   //343-384 clocks per 1 KiB read + write, 347-369 here), so they stay until the two are told apart
+    //RDP clocks lost to an SP DMA (rdp_timing v52; the CPU starts transfers of 64 B to 1 KiB beside four game lists):
+    //reading RDRAM 12.2 / 28.5 / 50.6 / 74.3 / 150 for 64 / 168 / 344 / 512 / 1024 B back to back, writing it
+    //11.2 / 25.5 / 48.7 / 71.5 / 143; after a pause the first costs more (168 B read: 28.3, 29.6, 30, 31.5, 32.5 after
+    //0 / 100 / 400 / 1600 / 6400 clocks; 344 B write: 47.7 to 52). A microcode feeding the RDP 1 KiB at a time costs
+    //it the same (v53: 300 per 1 KiB read + write back to back, 249 to 299 spread over the list; v54: 81 to 101 per
+    //344 B read + write with a DP_END write each, 99 here). Up to series v17 this was 9 + 1.2 per 8 bytes.
+    f64    contendDmaRead = 3.5, contendDmaReadUnit = 1.11, contendDmaReadGap = 0.55;     //per transfer, per 8 bytes, per doubling of the pause beyond 38 clocks
+    f64    contendDmaWrite = 2.4, contendDmaWriteUnit = 1.07, contendDmaWriteGap = 0.3;
     f64    spanPenalty = 15.0;     //extra clocks per read-modify-write span of a primitive placed anywhere but right after the previous one (rdp_timing v9: the game lists need 15 on top of the stacked-primitive tables)
     f64    zPassFraction = 0.75;   //share of depth-tested pixels that pass (estimated from overdraw when zPassAuto)
     bool   zPassAuto = true;

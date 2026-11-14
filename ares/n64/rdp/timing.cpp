@@ -57,7 +57,8 @@ auto RDP::timingReset() -> void {
   timing.contendCpu = t.contendCpu; timing.contendCpuI = t.contendCpuI; timing.contendCpuW = t.contendCpuW; timing.contendCpuU = t.contendCpuU;
   timing.viFactorAA3 = t.viFactorAA3; timing.viFactorAA2 = t.viFactorAA2; timing.viFactorAA0 = t.viFactorAA0;
   timing.viWidthScale = t.viWidthScale; timing.viContendScale = t.viContendScale;
-  timing.contendDma = t.contendDma; timing.contendDmaBase = t.contendDmaBase;
+  timing.contendDmaRead = t.contendDmaRead; timing.contendDmaReadUnit = t.contendDmaReadUnit; timing.contendDmaReadGap = t.contendDmaReadGap;
+  timing.contendDmaWrite = t.contendDmaWrite; timing.contendDmaWriteUnit = t.contendDmaWriteUnit; timing.contendDmaWriteGap = t.contendDmaWriteGap;
   timing.zPassFraction = t.zPassFraction;
   timing.zPassAuto = t.zPassAuto; timing.zFailWidth = t.zFailWidth;
   timing.atomicCost = t.atomicCost; timing.aaSpanCost = t.aaSpanCost;
@@ -74,9 +75,24 @@ auto RDP::timingReset() -> void {
   timingMode();
 }
 
+//the AI fetched a sample from RDRAM while the RDP has work in flight (rdp_timing v54: the AI playing at 22050 /
+//32000 / 44100 Hz beside four game lists costs the RDP 2.7 clocks per sample, 5.9 when its buffer is in the megabyte
+//of the colour buffer and 5.4 in that of the command list)
+auto RDP::timingAudio(u32 address) -> void {
+  u32 megabyte = (address & 0xffffff) >> 20;
+  f64 clocks = timing.audioSample;
+  if(megabyte == (timing.colorAddress & 0xffffff) >> 20) clocks = timing.audioSampleColor;
+  else if(!command.source && megabyte == (u32)command.current >> 20) clocks = timing.audioSampleList;
+  timingDelay(clocks);
+}
+
 //queue 'cycles' RDP clocks of work (3 system clocks per RDP clock)
 auto RDP::timingAdd(f64 cycles, f64 measured) -> void {
   if(!timing.enable || cycles + measured <= 0.0) return;
+  //in AA mode 2 (resample only, the MGC demo's) the VI slows the whole list, not only its spans and loads: the console's
+  //lists take 1.026 to 1.035 times as long with the VI on whatever they consist of (rdp_timing v29 / v42 / v53; the
+  //factor on spans and loads alone gave 1.023 to 1.026, least for the lists of small triangles)
+  if(vi.io.antialias == 2) cycles *= viModeFactor();
   cycles = cycles * timing.calibration + measured;  //'measured' is in real clocks already
   timing.frameCycles += (u64)cycles;
   timing.accumulated += cycles * 3.0;
@@ -151,7 +167,8 @@ auto RDP::viModeFactor() -> f64 {
 //what a span or load costs in a running game relative to the idle-console tables
 auto RDP::timingScale(bool memoryBound) -> f64 {
   f64 f = memoryBound ? timing.contentionZ : timing.contentionPlain;
-  return f * viModeFactor();
+  if(vi.io.antialias != 2) f *= viModeFactor();  //AA mode 2: on the whole list (timingAdd)
+  return f;
 }
 
 //what a bus transfer of another master costs the RDP, scaled by the VI's own traffic (v12: x1.25 in the AA modes)

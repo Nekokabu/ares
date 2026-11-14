@@ -24,6 +24,7 @@ auto RSP::serialize(serializer& s) -> void {
   s(dma.full.read);
   s(dma.full.write);
   s(dma.clock);
+  s(dma.idle);
 
   s(status.semaphore);
   s(status.halted);

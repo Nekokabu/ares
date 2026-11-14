@@ -9,7 +9,22 @@ auto RSP::dmaStep(u32 clocks) -> void {
     if(dma.clock >= 0) {
       dmaTransferStep();
     }
+  } else if(dma.idle < 1 << 24) {
+    dma.idle += clocks;
   }
+}
+
+//what one row of a transfer costs the RDP while it has work in flight (rdp_timing v52: transfers started by the CPU
+//beside four game lists, by direction, length and spacing; v53: the same when a microcode feeds the RDP through its
+//output buffer, 300 clocks per 1 KiB read + write against 293 here; v54: 344 B at a time with a DP_END write after
+//each, 81 to 101 against 99). 'start' is the first row of a transfer.
+auto RSP::dmaContention(bool start) -> f64 {
+  auto& t = rdp.timing;
+  u32 units = (dma.current.length + 8) / 8;
+  f64 clocks = dma.busy.read ? t.contendDmaRead + units * t.contendDmaReadUnit : t.contendDmaWrite + units * t.contendDmaWriteUnit;
+  u32 gap = dma.idle / 3;  //RDP clocks since the previous transfer ended
+  if(start && gap >= 38) clocks += (dma.busy.read ? t.contendDmaReadGap : t.contendDmaWriteGap) * log2((f64)(gap > 8192 ? 8192 : gap) / 38.0);
+  return clocks * rdp.contendScale();
 }
 
 auto RSP::dmaTransferStart(Thread& thread) -> void {
@@ -19,7 +34,7 @@ auto RSP::dmaTransferStart(Thread& thread) -> void {
     dma.busy    = dma.full;
     dma.full    = {0,0};
     dmaQueue(dmaClocks(dma.current.length) + (dma.busy.read ? DmaClocksPerTransfer : DmaClocksPerWrite), thread);
-    rdp.timingDelay((rdp.timing.contendDmaBase + (dma.current.length+8) / 8 * rdp.timing.contendDma) * rdp.contendScale());  //the RDP loses the bus meanwhile
+    rdp.timingDelay(dmaContention(true));  //the RDP loses the bus meanwhile
   }
 }
 
@@ -67,9 +82,10 @@ auto RSP::dmaTransferStep() -> void {
     dma.current.count -= 1;
     dma.current.dramAddress += dma.current.skip;
     dmaQueue(dmaClocks(dma.current.length), *this);
-    rdp.timingDelay((rdp.timing.contendDmaBase + (dma.current.length+8) / 8 * rdp.timing.contendDma) * rdp.contendScale());
+    rdp.timingDelay(dmaContention(false));
   } else {
     dma.busy = {0,0};
+    dma.idle = 0;
     dma.current.length = 0xFF8;
     dmaTransferStart(*this);
   }

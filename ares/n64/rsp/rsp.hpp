@@ -276,6 +276,7 @@ struct RSP : Thread, Memory::RCP<RSP> {
   enum : u32 { DmaCpuPenaltyClocks = 54, DmaCpuStallCycles = 19 };  //54 system clocks = 18 RCP clocks
   auto dmaQueue(u32 clocks, Thread& thread) -> void;
   auto dmaStep(u32 clocks) -> void;
+  auto dmaContention(bool start) -> f64;
   auto dmaTransferStart(Thread& thread) -> void;
   auto dmaTransferStep() -> void;
 
@@ -310,6 +311,7 @@ struct RSP : Thread, Memory::RCP<RSP> {
     } busy, full;
 
     s64 clock;
+    u32 idle;  //system clocks since the last transfer ended
   } dma;
 
   struct Status : Memory::RCP<Status> {
