@@ -269,6 +269,27 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
       if(a < x0) x0 = a;
       if(b > x1) x1 = b;
     }
+    //the scissor does not make the cut-off part of a span free (rdp_timing v46-v48). The RDP walks a span from
+    //the major edge (XH): the pixels in front of the scissor on that side go by at the pipeline rate (1 clock
+    //per pixel in 1-cycle mode, 2 in 2-cycle, about 0.5 in fill / copy), what sticks out beyond the far scissor
+    //edge is free, and a row without a single visible pixel is not walked at all: 11 clocks whatever its width
+    //and side. A span that reads memory overlaps part of its start-up with the walk (15 clocks x rate with
+    //IMAGE_READ, 6 x rate more with depth). The large background triangles of the MGC 2011 demo extend
+    //hundreds of pixels beyond the screen: 4-10% of a list.
+    if(x1 < timing.scissorX0 || x0 >= timing.scissorX1) {
+      cycles += timing.clipRow;
+    } else {
+      bool majorLeft = ops[0] >> 55 & 1;
+      f64 cut = majorLeft ? (x0 < timing.scissorX0 ? (f64)timing.scissorX0 - x0 : 0.0) : (x1 > timing.scissorX1 ? x1 - (f64)timing.scissorX1 : 0.0);
+      if(cut > 2048.0) cut = 2048.0;  //guard against garbage
+      if(cut > 0.0) {
+        bool touching = majorLeft && x1 <= timing.scissorX0;  //ends on the scissor edge: walked, nothing drawn below
+        bool depth = timing.cycleType < 2 && (timing.zCompare || timing.zUpdate);
+        f64 rate = timing.cycleType == 0 ? 1.0 : timing.cycleType == 1 ? 2.0 : 0.5;
+        f64 overlap = timing.cycleType < 2 ? ((timing.imageRead ? 15.0 : 0.0) + (depth ? 6.0 : 0.0)) * rate : 0.0;
+        cycles += touching ? rate * cut + 4.0 + overlap * (depth ? 1.0 : 0.67) : rate * cut - overlap;
+      }
+    }
     if(x0 < timing.scissorX0) x0 = timing.scissorX0;
     if(x1 > timing.scissorX1) x1 = timing.scissorX1;
     if(x1 <= x0) continue;

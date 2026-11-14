@@ -127,6 +127,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    writeOnlyTri = 5.0;       //extra clocks per write-only triangle: edges (+5), shade words (+7), texture words (+30)
     f64    writeOnlyShade = 7.0;
     f64    writeOnlyTexture = 30.0;
+    f64    clipRow = 11.0;           //clocks for a triangle row with no pixel inside the scissor (rdp_timing v48; v36: 88 for an 8-row triangle off screen)
     f64    sameBankNarrow = 1.10;    //depth-tested span with the depth buffer in the colour buffer's megabyte of RDRAM, up to 8 px (rdp_timing v35)
     f64    sameBank1 = 1.20;         //the same, wider spans, 1-cycle
     f64    sameBank2 = 1.165;        //the same, wider spans, 2-cycle
