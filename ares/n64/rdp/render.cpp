@@ -632,6 +632,7 @@ auto RDP::syncTile() -> void {
 
 //0x29
 auto RDP::syncFull() -> void {
+  timing.depthLast = timing.depthSeen; timing.depthSeen = 0;  //did this frame use the depth buffer (rdp_timing v57)
   if(!timing.enable) timing.syncFullCount++;
   if(timing.enable) return;  //completion is signaled by the timing model (timingComplete)
   if(!command.crashed) {

@@ -130,6 +130,11 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //running): at 320x240 16-bit AA 0/1 (factor 1.117) an SP DMA costs x1.19 to 1.28, a CPU data cache fill or store
     //x1.27 to 1.36, a CPU instruction cache fill x1.56 / 1.57; in the MGC demo's AA mode 2 (factor 1.03) x1.07 to 1.14,
     //x1.10 to 1.16, x1.24 / 1.38
+    //an SP DMA whose RDRAM side is in the megabyte of the colour buffer / of the depth buffer (rdp_timing v57), and in
+    //the megabyte the VI shows (clocks in that VI mode: AA 0/1 = base + per 8 bytes + after a pause; AA 2/3 likewise)
+    f64    dmaColor = 4.7, dmaDepth = 4.3;
+    f64    dmaVi = 3.0, dmaViWrite = 1.9, dmaViUnit = 0.063, dmaViGap = 3.0, dmaViGapWrite = 1.9;
+    f64    dmaViAA2 = 1.5, dmaViUnitAA2 = 0.023, dmaViGapAA2 = 1.1;
     f64    viContendDma = 1.94, viContendDmaAA2 = 3.2;
     f64    viContendCpu = 2.75, viContendCpuAA2 = 4.2;
     f64    viContendCpuI = 4.83, viContendCpuIAA2 = 10.3;
@@ -223,6 +228,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
     Range  ranges[2048];
     u32    rangeHead, rangeCount;
     bool   rangeFresh;             //the next range begins at a new DPC_START
+    bool   depthSeen, depthLast;   //a primitive of this frame / of the previous one used the depth buffer (for the SP DMA's placement)
   } timing;
 
   struct Command {

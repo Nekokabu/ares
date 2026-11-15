@@ -37,6 +37,8 @@ auto RDP::serialize(serializer& s) -> void {
   s(timing.pipeCycles);
   s(timing.accumulated);
   s(timing.clockRemainder);
+  s(timing.depthSeen);
+  s(timing.depthLast);
   s(timing.zPassFraction);
   s(timing.frameZPixels);
   s(timing.atomicPrim);

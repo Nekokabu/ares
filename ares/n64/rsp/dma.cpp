@@ -24,7 +24,22 @@ auto RSP::dmaContention(bool start) -> f64 {
   f64 clocks = dma.busy.read ? t.contendDmaRead + units * t.contendDmaReadUnit : t.contendDmaWrite + units * t.contendDmaWriteUnit;
   u32 gap = dma.idle / 3;  //RDP clocks since the previous transfer ended
   if(start && gap >= 38) clocks += (dma.busy.read ? t.contendDmaReadGap : t.contendDmaWriteGap) * log2((f64)(gap > 8192 ? 8192 : gap) / 38.0);
-  return clocks * rdp.contendScale(RDP::ContendDma);
+  f64 extra = 0.0;
+  if(start) {
+    //where the transfer's RDRAM side is (rdp_timing v57, with the VI off and in the titles' VI modes): in the megabyte
+    //of the colour buffer it costs 3.0 to 6.2 clocks more, in that of the depth buffer of a list that uses depth 3.5 to
+    //5.1; in the megabyte the VI shows, in AA modes 0/1, 4.1 to 4.7 more for 168 B / 344 B back to back, 10.3 / 12.0
+    //for 1024 B and 6.5 to 7.8 after a pause; in the MGC demo's AA mode 2 1.9 to 2.4, 4.3 / 4.8 and 1.5 to 3.5
+    u32 megabyte = (u32)dma.current.dramAddress >> 20;
+    bool depth = t.depthSeen || t.depthLast;  //the frame being drawn, or the one before it, uses the depth buffer
+    if(megabyte == (t.colorAddress & 0xffffff) >> 20) clocks += t.dmaColor;
+    else if(depth && megabyte == (t.depthAddress & 0xffffff) >> 20) clocks += t.dmaDepth;
+    if(vi.active() && megabyte == ((u32)vi.io.dramAddress & 0xffffff) >> 20) {
+      if(vi.io.antialias < 2) extra = (dma.busy.read ? t.dmaVi : t.dmaViWrite) + units * t.dmaViUnit + (gap >= 38 ? (dma.busy.read ? t.dmaViGap : t.dmaViGapWrite) : 0.0);
+      else extra = t.dmaViAA2 + units * t.dmaViUnitAA2 + (gap >= 38 && dma.busy.read ? t.dmaViGapAA2 : 0.0);
+    }
+  }
+  return clocks * rdp.contendScale(RDP::ContendDma) + extra;
 }
 
 auto RSP::dmaTransferStart(Thread& thread) -> void {
