@@ -24,7 +24,7 @@ auto RSP::dmaContention(bool start) -> f64 {
   f64 clocks = dma.busy.read ? t.contendDmaRead + units * t.contendDmaReadUnit : t.contendDmaWrite + units * t.contendDmaWriteUnit;
   u32 gap = dma.idle / 3;  //RDP clocks since the previous transfer ended
   if(start && gap >= 38) clocks += (dma.busy.read ? t.contendDmaReadGap : t.contendDmaWriteGap) * log2((f64)(gap > 8192 ? 8192 : gap) / 38.0);
-  return clocks * rdp.contendScale();
+  return clocks * rdp.contendScale(RDP::ContendDma);
 }
 
 auto RSP::dmaTransferStart(Thread& thread) -> void {

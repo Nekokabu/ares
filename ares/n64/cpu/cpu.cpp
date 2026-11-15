@@ -193,7 +193,7 @@ auto CPU::icacheFillLine(u64 vaddr, u32 paddr) -> void {
   icache.line(vaddr).fill(paddr, *this);
 }
 
-auto CPU::rdpBusyStall(u32 cycles, f64 rdpClocks) -> u32 {
+auto CPU::rdpBusyStall(u32 cycles, f64 rdpClocks, u32 kind) -> u32 {
   u32 total = 0;
   if(rdp.timing.enable && vi.active() && vi.io.antialias < 2) total += viStallCycles;  //the VI's three-line fetch
   if(rdp.timing.enable && rsp.dma.busy.any()) {  //an SP DMA in flight: the two transfers delay each other (rsp_timing v19)
@@ -201,7 +201,7 @@ auto CPU::rdpBusyStall(u32 cycles, f64 rdpClocks) -> u32 {
     total += RSP::DmaCpuStallCycles;
   }
   if(rdp.timing.enable && rdp.timing.pending && !rdp.command.freeze) {
-    rdp.timingDelay(rdpClocks * rdp.contendScale());  //and the RDP loses the bus for the transfer
+    rdp.timingDelay(rdpClocks * rdp.contendScale(kind));  //and the RDP loses the bus for the transfer
     total += cycles;
   }
   return total;
@@ -254,7 +254,7 @@ auto CPU::hazardCycles(u32 instruction, u32 next) -> u32 {
 
 auto CPU::icacheBusyStall() -> u32 {
   viStallCycles = ViStallIFill;
-  u32 r = rdpBusyStall(ICacheFillStall, rdp.timing.contendCpuI);
+  u32 r = rdpBusyStall(ICacheFillStall, rdp.timing.contendCpuI, RDP::ContendCpuI);
   viStallCycles = ViStallFill;
   return r;
 }
@@ -291,7 +291,7 @@ auto CPU::postWrite(u32 paddr) -> void {
 //the recompiler's inline instruction cache fill: the stall part of the fill time
 auto CPU::icacheStall() -> void {
   busWaitFill();
-  if(u32 cycles = rdpBusyStall(ICacheFillStall, rdp.timing.contendCpuI)) step(cycles * 2);
+  if(u32 cycles = rdpBusyStall(ICacheFillStall, rdp.timing.contendCpuI, RDP::ContendCpuI)) step(cycles * 2);
 }
 
 template<bool Recompiled>

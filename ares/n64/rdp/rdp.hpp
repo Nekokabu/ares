@@ -80,7 +80,8 @@ struct RDP : Thread, Memory::RCP<RDP> {
   auto timingMode() -> u32;
   auto timingScale(bool memoryBound) -> f64;
   auto viModeFactor() -> f64;
-  auto contendScale() -> f64;
+  enum : u32 { ContendDma, ContendCpu, ContendCpuI };  //who took the bus: an SP DMA, a CPU data transfer, a CPU instruction cache fill
+  auto contendScale(u32 kind) -> f64;
   auto timingSpan(s32 x, s32 y, u32 pixels) -> f64;
   auto timingAdd(f64 cycles, f64 measured = 0.0) -> void;
   auto timingPlacement(s32 row) -> f64;
@@ -124,8 +125,14 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //line) +11.7% at 320x16-bit, +32% at 640x16-bit; mode 2 does not grow with the line (1280 pixels: +3%)
     f64    viFactorAA3 = 1.004, viFactorAA2 = 1.03, viFactorAA0 = 1.117;
     f64    viWidthScale = 1.77;    //AA 0/1: the factor over 1 grows by this per 640 bytes of line above 640: (1.324-1)/(1.117-1) = 1 + 1.77*(1280/640-1)
-    f64    viContendScale = 2.4;   //the per-transfer losses below grow with the VI factor: 1 + 0.117*2.4 at 320x16 AA0 (task_timing v20b: a
-                                   //CPU line fill costs the RDP 10.4 clocks with the VI off and 13.3 in the game's VI mode; v12 x1.25, v17 x1.42)
+    //the per-transfer losses below grow with the VI factor, each kind of transfer by its own amount: loss x (1 + (factor - 1) x scale).
+    //rdp_timing v56 (SP DMA and CPU loads beside four game lists, VI off and in the title's mode, the VI checked to be
+    //running): at 320x240 16-bit AA 0/1 (factor 1.117) an SP DMA costs x1.19 to 1.28, a CPU data cache fill or store
+    //x1.27 to 1.36, a CPU instruction cache fill x1.56 / 1.57; in the MGC demo's AA mode 2 (factor 1.03) x1.07 to 1.14,
+    //x1.10 to 1.16, x1.24 / 1.38
+    f64    viContendDma = 1.94, viContendDmaAA2 = 3.2;
+    f64    viContendCpu = 2.75, viContendCpuAA2 = 4.2;
+    f64    viContendCpuI = 4.83, viContendCpuIAA2 = 10.3;
     //RDP clocks lost to each transfer of another bus master while it has work in flight (real clocks, not scaled by
     //'calibration'). The CPU's four are rdp_timing v42 (the CPU loading the bus beside nine replayed game lists, VI off)
     //read again with the fixed DPC_CLOCK: the console loses 10.39 clocks per dependent data cache fill, 6.38 per

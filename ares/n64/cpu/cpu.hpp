@@ -59,7 +59,7 @@ struct CPU : Thread {
   //rdp_timing test ROMs (v8/v10/v12): under a drawing RDP an instruction cache fill takes 6 CPU
   //cycles longer, a data cache fill 5, a data cache write-back 11; in the games' VI mode another
   //6/6/2. Each transfer in turn costs the RDP some clocks (rdp.timing.contendCpu*).
-  auto rdpBusyStall(u32 cycles, f64 rdpClocks) -> u32;
+  auto rdpBusyStall(u32 cycles, f64 rdpClocks, u32 kind = 1) -> u32;  //kind: RDP::ContendCpu / ContendCpuI
   auto icacheStall() -> void;
   auto icacheBusyStall() -> u32;
   enum : u32 { ICacheFillStall = 6, DCacheFillStall = 5, DCacheWriteBackStall = 11 };

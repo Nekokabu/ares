@@ -56,7 +56,9 @@ auto RDP::timingReset() -> void {
   timing.spanPenalty = t.spanPenalty;
   timing.contendCpu = t.contendCpu; timing.contendCpuI = t.contendCpuI; timing.contendCpuW = t.contendCpuW; timing.contendCpuU = t.contendCpuU;
   timing.viFactorAA3 = t.viFactorAA3; timing.viFactorAA2 = t.viFactorAA2; timing.viFactorAA0 = t.viFactorAA0;
-  timing.viWidthScale = t.viWidthScale; timing.viContendScale = t.viContendScale;
+  timing.viWidthScale = t.viWidthScale;
+  timing.viContendDma = t.viContendDma; timing.viContendDmaAA2 = t.viContendDmaAA2; timing.viContendCpu = t.viContendCpu; timing.viContendCpuAA2 = t.viContendCpuAA2;
+  timing.viContendCpuI = t.viContendCpuI; timing.viContendCpuIAA2 = t.viContendCpuIAA2;
   timing.contendDmaRead = t.contendDmaRead; timing.contendDmaReadUnit = t.contendDmaReadUnit; timing.contendDmaReadGap = t.contendDmaReadGap;
   timing.contendDmaWrite = t.contendDmaWrite; timing.contendDmaWriteUnit = t.contendDmaWriteUnit; timing.contendDmaWriteGap = t.contendDmaWriteGap;
   timing.zPassFraction = t.zPassFraction;
@@ -171,9 +173,13 @@ auto RDP::timingScale(bool memoryBound) -> f64 {
   return f;
 }
 
-//what a bus transfer of another master costs the RDP, scaled by the VI's own traffic (v12: x1.25 in the AA modes)
-auto RDP::contendScale() -> f64 {
-  return 1.0 + (viModeFactor() - 1.0) * timing.viContendScale;
+//what a bus transfer of another master costs the RDP, scaled by the VI's own traffic (rdp_timing v56)
+auto RDP::contendScale(u32 kind) -> f64 {
+  bool aa2 = vi.io.antialias >= 2;  //no divot / dedither fetch
+  f64 scale = kind == ContendDma  ? (aa2 ? timing.viContendDmaAA2  : timing.viContendDma)
+            : kind == ContendCpuI ? (aa2 ? timing.viContendCpuIAA2 : timing.viContendCpuI)
+            :                       (aa2 ? timing.viContendCpuAA2  : timing.viContendCpu);
+  return 1.0 + (viModeFactor() - 1.0) * scale;
 }
 
 //cost of one span of 'pixels' pixels whose first pixel is at (x, y) of the color image
