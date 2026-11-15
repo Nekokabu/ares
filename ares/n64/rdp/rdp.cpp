@@ -29,6 +29,7 @@ auto RDP::crash(const char *reason) -> void {
   timing.pending = 0;
   timing.syncQueued = 0;
   timing.rangeCount = 0;
+  timing.rangeFresh = 0;
 }
 
 auto RDP::main() -> void {

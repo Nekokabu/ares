@@ -44,7 +44,14 @@ auto RDP::readWord(u32 address, Thread& thread) -> u32 {
     data.bit( 7) = command.ready;
     data.bit( 8) = 0;  //DMA busy
     data.bit( 9) = command.endValid;
+    //START_VALID: a DPC_START written while the RDP is busy stays pending until the RDP has worked through everything it
+    //was given before (task_timing v21: on the console F3DEX2, which waits for this bit before it rewinds its 8 KiB
+    //output buffer again, never gets more than the buffer ahead of the RDP; with the bit cleared at the next DPC_END
+    //write it got up to five buffers ahead here and finished its task 3 to 8% early)
     data.bit(10) = command.startValid;
+    if(timing.enable && timing.pending) {
+      for(u32 n : range(timing.rangeCount)) { auto& r = timing.ranges[(timing.rangeHead + n) & 2047]; if(r.fresh && r.before > timing.completed) { data.bit(10) = 1; break; } }
+    }
     if(&thread == &cpu) cpu.forceSynchronize();
   }
 
@@ -90,15 +97,18 @@ auto RDP::writeWord(u32 address, u32 data_, Thread& thread) -> void {
   if(address == 1) {
     //DPC_END
     command.end = data.bit(0,23) & ~7;
+    if(command.startValid) timing.rangeFresh = 1;
     if(command.startValid) {
       command.current = command.start;
       command.startValid = 0;
     }
-    Timing::Range range{command.current, command.end, timing.submitted, 0};
+    Timing::Range range{command.current, command.end, timing.submitted, 0, 0};
     flushCommands();
     range.after = timing.submitted;
+    range.fresh = timing.rangeFresh;
     if(timing.enable && range.after > range.before) {
       auto& t = timing;
+      t.rangeFresh = 0;
       if(t.rangeCount == 2048) { t.rangeHead = (t.rangeHead + 1) & 2047; t.rangeCount--; }
       t.ranges[(t.rangeHead + t.rangeCount) & 2047] = range; t.rangeCount++;
     }

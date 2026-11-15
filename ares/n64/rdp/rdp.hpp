@@ -212,9 +212,10 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //the task ends 0.05-0.3 VI before the RDP does (task_timing v20). So each DPC_END write records the
     //range and the work it queued, and DPC_CURRENT is read as the point of the oldest unfinished range
     //that the completed work has reached.
-    struct Range { u32 start, end; u64 before, after; };
+    struct Range { u32 start, end; u64 before, after; bool fresh; };
     Range  ranges[2048];
     u32    rangeHead, rangeCount;
+    bool   rangeFresh;             //the next range begins at a new DPC_START
   } timing;
 
   struct Command {
