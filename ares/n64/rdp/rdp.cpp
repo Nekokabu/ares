@@ -39,6 +39,8 @@ auto RDP::main() -> void {
     u32 clocks = (u32)min<s64>(-Thread::clock, 1 << 24);
     if(timing.pending && !command.freeze && !command.crashed) {
       clocks = timingStep(clocks);
+      //the RSP running beside the RDP costs it a share of that time, whatever the RSP executes (task_timing v23)
+      if(!rsp.status.halted) timingDelay(clocks / 3.0 * timing.rspBeside * (1.0 + (viModeFactor() - 1.0) * timing.rspBesideVi));
     }
     step(clocks);
     //DPC_CLOCK counts RCP clocks (3 system clocks). The steps above are bounded by the work in flight, so the

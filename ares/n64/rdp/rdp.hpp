@@ -132,6 +132,11 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //x1.10 to 1.16, x1.24 / 1.38
     //an SP DMA whose RDRAM side is in the megabyte of the colour buffer / of the depth buffer (rdp_timing v57), and in
     //the megabyte the VI shows (clocks in that VI mode: AA 0/1 = base + per 8 bytes + after a pause; AA 2/3 likewise)
+    //the RSP executing beside the RDP costs it time, whatever the RSP does (task_timing v22 / v23: a microcode that only
+    //loops, with or without reading a DP or SP register, beside the RDP working through a finished list): 0.74 to 0.90%
+    //of the time both run with the VI off, 1.26 to 1.59% in the 320x240 AA mode of BAR (VI factor 1.117); other VI
+    //modes are scaled with the VI factor's excess (not measured)
+    f64    rspBeside = 0.0082, rspBesideVi = 6.4;
     f64    dmaColor = 4.7, dmaDepth = 4.3;
     f64    dmaVi = 3.0, dmaViWrite = 1.9, dmaViUnit = 0.063, dmaViGap = 3.0, dmaViGapWrite = 1.9;
     f64    dmaViAA2 = 1.5, dmaViUnitAA2 = 0.023, dmaViGapAA2 = 1.1;
