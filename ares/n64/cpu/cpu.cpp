@@ -193,7 +193,7 @@ auto CPU::icacheFillLine(u64 vaddr, u32 paddr) -> void {
   icache.line(vaddr).fill(paddr, *this);
 }
 
-auto CPU::rdpBusyStall(u32 cycles, f64 rdpClocks, u32 kind) -> u32 {
+auto CPU::rdpBusyStall(u32 cycles, f64 rdpClocks, u32 kind, u32 address) -> u32 {
   u32 total = 0;
   if(rdp.timing.enable && vi.active() && vi.io.antialias < 2) total += viStallCycles;  //the VI's three-line fetch
   if(rdp.timing.enable && rsp.dma.busy.any()) {  //an SP DMA in flight: the two transfers delay each other (rsp_timing v19)
@@ -201,7 +201,7 @@ auto CPU::rdpBusyStall(u32 cycles, f64 rdpClocks, u32 kind) -> u32 {
     total += RSP::DmaCpuStallCycles;
   }
   if(rdp.timing.enable && rdp.timing.pending && !rdp.command.freeze) {
-    rdp.timingDelay(rdpClocks * rdp.contendScale(kind));  //and the RDP loses the bus for the transfer
+    rdp.timingDelay(rdp.timingCpu(kind, rdpClocks, address));  //and the RDP loses the bus for the transfer
     total += cycles;
   }
   return total;
@@ -252,9 +252,9 @@ auto CPU::hazardCycles(u32 instruction, u32 next) -> u32 {
   return cycles;
 }
 
-auto CPU::icacheBusyStall() -> u32 {
+auto CPU::icacheBusyStall(u32 paddr) -> u32 {
   viStallCycles = ViStallIFill;
-  u32 r = rdpBusyStall(ICacheFillStall, rdp.timing.contendCpuI, RDP::ContendCpuI);
+  u32 r = rdpBusyStall(ICacheFillStall, rdp.timing.contendCpuI, RDP::CpuInstructionFill, paddr);
   viStallCycles = ViStallFill;
   return r;
 }
@@ -265,7 +265,7 @@ auto CPU::postWriteBack() -> void {
   wbPending = false;
   viStallCycles = ViStallWriteBack;
   s64 now = busNow();
-  busFreeAt = (busFreeAt > now ? busFreeAt : now) + (DCacheWriteBackCycles + rdpBusyStall(DCacheWriteBackStall, rdp.timing.contendCpuW)) * 2;
+  busFreeAt = (busFreeAt > now ? busFreeAt : now) + (DCacheWriteBackCycles + rdpBusyStall(DCacheWriteBackStall, rdp.timing.contendCpuW, RDP::CpuWriteBack, wbAddress)) * 2;
   viStallCycles = ViStallFill;
 }
 
@@ -279,7 +279,7 @@ auto CPU::postWrite(u32 paddr) -> void {
     wbHead = wbHead + 1 & 3; wbCount--;
   }
   u32 cycles;
-  if(paddr < 0x03f0'0000) cycles = UncachedWriteCycles + rdpBusyStall(UncachedWriteStall, rdp.timing.contendCpuU);
+  if(paddr < 0x03f0'0000) cycles = UncachedWriteCycles + rdpBusyStall(UncachedWriteStall, rdp.timing.contendCpuU, RDP::CpuUncachedWrite);
   else if((paddr & 0xfff0'0000) == 0x0430'0000) cycles = MiWriteCycles;
   else cycles = RcpWriteCycles;
   s64 start = busFreeAt > now ? busFreeAt : now;
@@ -291,7 +291,10 @@ auto CPU::postWrite(u32 paddr) -> void {
 //the recompiler's inline instruction cache fill: the stall part of the fill time
 auto CPU::icacheStall() -> void {
   busWaitFill();
-  if(u32 cycles = rdpBusyStall(ICacheFillStall, rdp.timing.contendCpuI, RDP::ContendCpuI)) step(cycles * 2);
+  //the fill is at the program counter; a mapped address (not kseg0 / kseg1) is taken as unknown
+  u32 pc = (u32)ipu.pc;
+  u32 address = pc >= 0x8000'0000 && pc < 0xc000'0000 ? pc & 0x1fff'ffff : ~0u;
+  if(u32 cycles = rdpBusyStall(ICacheFillStall, rdp.timing.contendCpuI, RDP::CpuInstructionFill, address)) step(cycles * 2);
 }
 
 template<bool Recompiled>

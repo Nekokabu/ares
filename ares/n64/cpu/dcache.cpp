@@ -5,7 +5,7 @@ auto CPU::DataCache::Line::hit(u32 paddr) const -> bool {
 
 auto CPU::DataCache::Line::fill(u32 paddr) -> void {
   cpu.busWaitFill();
-  cpu.step((CPU::DCacheFillCycles + cpu.rdpBusyStall(CPU::DCacheFillStall, rdp.timing.contendCpu)) * 2);
+  cpu.step((CPU::DCacheFillCycles + cpu.rdpBusyStall(CPU::DCacheFillStall, rdp.timing.contendCpu, RDP::CpuDataFill, paddr)) * 2);
   //the line evicted by this fill is written from the write buffer after the fill; the bus stays busy
   if(cpu.wbPending) cpu.postWriteBack();
   const u32 tag = paddr & ~0x0000'0fffu;
@@ -20,6 +20,7 @@ auto CPU::DataCache::Line::writeBack() -> void {
   cpu.step(CPU::WriteBufferCycles * 2);
   cpu.wbPending = true;
   const u32 tag = tagKey & ~0x0000'0fffu;
+  cpu.wbAddress = tag | index;
   cpu.busWriteBurst<DCache>(tag | index, words);
 }
 

@@ -80,8 +80,10 @@ struct RDP : Thread, Memory::RCP<RDP> {
   auto timingMode() -> u32;
   auto timingScale(bool memoryBound) -> f64;
   auto viModeFactor() -> f64;
-  enum : u32 { ContendDma, ContendCpu, ContendCpuI };  //who took the bus: an SP DMA, a CPU data transfer, a CPU instruction cache fill
+  enum : u32 { ContendDma, ContendCpu };  //who took the bus: an SP DMA, a CPU transfer
   auto contendScale(u32 kind) -> f64;
+  enum : u32 { CpuDataFill, CpuInstructionFill, CpuWriteBack, CpuUncachedWrite };
+  auto timingCpu(u32 kind, f64 clocks, u32 address) -> f64;
   auto timingSpan(s32 x, s32 y, u32 pixels) -> f64;
   auto timingAdd(f64 cycles, f64 measured = 0.0) -> void;
   auto timingPlacement(s32 row) -> f64;
@@ -141,17 +143,27 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    dmaVi = 3.0, dmaViWrite = 1.9, dmaViUnit = 0.063, dmaViGap = 3.0, dmaViGapWrite = 1.9;
     f64    dmaViAA2 = 1.5, dmaViUnitAA2 = 0.023, dmaViGapAA2 = 1.1;
     f64    viContendDma = 1.94, viContendDmaAA2 = 3.2;
-    f64    viContendCpu = 2.75, viContendCpuAA2 = 4.2;
-    f64    viContendCpuI = 4.83, viContendCpuIAA2 = 10.3;
+    f64    viContendCpu = 2.75, viContendCpuAA2 = 4.2;  //instruction fills as well: x1.33 to 1.38 / x1.10 to 1.14 with the VI showing another megabyte (rdp_timing v59)
     //RDP clocks lost to each transfer of another bus master while it has work in flight (real clocks, not scaled by
     //'calibration'). The CPU's four are rdp_timing v42 (the CPU loading the bus beside nine replayed game lists, VI off)
     //read again with the fixed DPC_CLOCK: the console loses 10.39 clocks per dependent data cache fill, 6.38 per
     //instruction cache fill, 13.63 per random store (a fill and a write-back), 23.56 per iteration of the mixed loop
     //and 2.58 per uncached write; these values give 10.46 / 6.27 / 13.53 / 23.24 / 2.62
-    f64    contendCpu = 10.4;      //a CPU data cache line fill (16 bytes): also 10.4 with the VI off under a real task (task_timing v20b)
-    f64    contendCpuI = 5.8;      //a CPU instruction cache line fill (32 bytes)
+    //rdp_timing v59: the CPU's transfers beside four game lists, each in a megabyte the list does not use, in the
+    //megabyte of the command list, of the colour buffer and of the depth buffer (v42 had measured data fills in the
+    //list's megabyte and instruction fills in an unused one). In an unused megabyte, VI off:
+    f64    contendCpu = 9.95;      //a CPU data cache line fill (16 bytes): 8.1 to 10.8 (v42's ten lists: 10.4 in the list's megabyte)
+    f64    contendCpuI = 6.1;      //a CPU instruction cache line fill (32 bytes): 5.0 to 6.8
     f64    contendCpuW = 5.0;      //a CPU data cache write-back (16 bytes)
     f64    contendCpuU = 2.6;      //an uncached CPU write
+    //added by where the transfer is, for a data fill / an instruction fill / a write-back: the megabyte of the command
+    //list (+0.3 to 0.9), of the colour buffer (data +2.3 to 2.7, instruction +4.3 to 7.0, a random store +2.9 to 6.2),
+    //of the depth buffer of a list that uses depth (+1.3 / 1.7, +3.1 / 3.7, a store +2.9 / 4.4); and, in clocks of that
+    //VI mode, the megabyte the VI shows (AA 0/1: +0.7, +1.8, a store +0.9; the MGC demo's AA 2: +0.4, +0.85, +0.6)
+    f64    cpuList[3]  = {0.45, 0.5, 0.0};
+    f64    cpuColor[3] = {2.4, 5.8, 1.9};
+    f64    cpuDepth[3] = {1.5, 3.4, 2.15};
+    f64    cpuVi[3]    = {0.72, 1.8, 0.2}, cpuViAA2[3] = {0.38, 0.85, 0.2};
     //RDP clocks lost to an SP DMA (rdp_timing v52; the CPU starts transfers of 64 B to 1 KiB beside four game lists):
     //reading RDRAM 12.2 / 28.5 / 50.6 / 74.3 / 150 for 64 / 168 / 344 / 512 / 1024 B back to back, writing it
     //11.2 / 25.5 / 48.7 / 71.5 / 143; after a pause the first costs more (168 B read: 28.3, 29.6, 30, 31.5, 32.5 after

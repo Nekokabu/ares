@@ -60,7 +60,10 @@ auto RDP::timingReset() -> void {
   timing.viContendDma = t.viContendDma; timing.viContendDmaAA2 = t.viContendDmaAA2; timing.viContendCpu = t.viContendCpu; timing.viContendCpuAA2 = t.viContendCpuAA2;
   timing.rspBeside = t.rspBeside; timing.rspBesideVi = t.rspBesideVi; timing.dmaColor = t.dmaColor; timing.dmaDepth = t.dmaDepth; timing.dmaVi = t.dmaVi; timing.dmaViWrite = t.dmaViWrite; timing.dmaViUnit = t.dmaViUnit;
   timing.dmaViGap = t.dmaViGap; timing.dmaViGapWrite = t.dmaViGapWrite; timing.dmaViAA2 = t.dmaViAA2; timing.dmaViUnitAA2 = t.dmaViUnitAA2; timing.dmaViGapAA2 = t.dmaViGapAA2;
-  timing.viContendCpuI = t.viContendCpuI; timing.viContendCpuIAA2 = t.viContendCpuIAA2;
+  for(u32 n : range(3)) {
+    timing.cpuList[n] = t.cpuList[n]; timing.cpuColor[n] = t.cpuColor[n]; timing.cpuDepth[n] = t.cpuDepth[n];
+    timing.cpuVi[n] = t.cpuVi[n]; timing.cpuViAA2[n] = t.cpuViAA2[n];
+  }
   timing.contendDmaRead = t.contendDmaRead; timing.contendDmaReadUnit = t.contendDmaReadUnit; timing.contendDmaReadGap = t.contendDmaReadGap;
   timing.contendDmaWrite = t.contendDmaWrite; timing.contendDmaWriteUnit = t.contendDmaWriteUnit; timing.contendDmaWriteGap = t.contendDmaWriteGap;
   timing.zPassFraction = t.zPassFraction;
@@ -104,6 +107,20 @@ auto RDP::timingAdd(f64 cycles, f64 measured) -> void {
   timing.accumulated -= work;
   timing.submitted += work;
   timing.pending += work;
+}
+
+//what a CPU transfer costs the RDP: 'clocks' in a megabyte the RDP does not use with the VI off, more where the
+//RDP or the VI works (rdp_timing v59). 'address' is the RDRAM address of the transfer, ~0 when it is not known.
+auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
+  f64 extra = 0.0;
+  if(kind < CpuUncachedWrite && address < 0x0080'0000) {
+    u32 megabyte = address >> 20;
+    if(megabyte == (timing.colorAddress & 0xffffff) >> 20) clocks += timing.cpuColor[kind];
+    else if((timing.depthSeen || timing.depthLast) && megabyte == (timing.depthAddress & 0xffffff) >> 20) clocks += timing.cpuDepth[kind];
+    else if(!command.source && megabyte == (u32)command.current >> 20) clocks += timing.cpuList[kind];
+    if(vi.active() && megabyte == ((u32)vi.io.dramAddress & 0xffffff) >> 20) extra = vi.io.antialias < 2 ? timing.cpuVi[kind] : timing.cpuViAA2[kind];
+  }
+  return clocks * contendScale(ContendCpu) + extra;
 }
 
 //another bus master held RDRAM for 'cycles' RDP clocks while the RDP had work in flight:
@@ -178,9 +195,7 @@ auto RDP::timingScale(bool memoryBound) -> f64 {
 //what a bus transfer of another master costs the RDP, scaled by the VI's own traffic (rdp_timing v56)
 auto RDP::contendScale(u32 kind) -> f64 {
   bool aa2 = vi.io.antialias >= 2;  //no divot / dedither fetch
-  f64 scale = kind == ContendDma  ? (aa2 ? timing.viContendDmaAA2  : timing.viContendDma)
-            : kind == ContendCpuI ? (aa2 ? timing.viContendCpuIAA2 : timing.viContendCpuI)
-            :                       (aa2 ? timing.viContendCpuAA2  : timing.viContendCpu);
+  f64 scale = kind == ContendDma ? (aa2 ? timing.viContendDmaAA2 : timing.viContendDma) : (aa2 ? timing.viContendCpuAA2 : timing.viContendCpu);
   return 1.0 + (viModeFactor() - 1.0) * scale;
 }
 

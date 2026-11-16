@@ -59,9 +59,9 @@ struct CPU : Thread {
   //rdp_timing test ROMs (v8/v10/v12): under a drawing RDP an instruction cache fill takes 6 CPU
   //cycles longer, a data cache fill 5, a data cache write-back 11; in the games' VI mode another
   //6/6/2. Each transfer in turn costs the RDP some clocks (rdp.timing.contendCpu*).
-  auto rdpBusyStall(u32 cycles, f64 rdpClocks, u32 kind = 1) -> u32;  //kind: RDP::ContendCpu / ContendCpuI
+  auto rdpBusyStall(u32 cycles, f64 rdpClocks, u32 kind, u32 address = ~0u) -> u32;  //kind: RDP::CpuDataFill ...; address: RDRAM address, ~0 = unknown
   auto icacheStall() -> void;
-  auto icacheBusyStall() -> u32;
+  auto icacheBusyStall(u32 paddr) -> u32;
   enum : u32 { ICacheFillStall = 6, DCacheFillStall = 5, DCacheWriteBackStall = 11 };
   enum : u32 { ICacheFillCycles = 48, DCacheFillCycles = 40, DCacheWriteBackCycles = 25 };  //cpu_timing v14: fill 41 incl. the load, write-back 25
   enum : u32 { ViStallFill = 6, ViStallIFill = 6, ViStallWriteBack = 2 };
@@ -81,6 +81,7 @@ struct CPU : Thread {
   s64 clockEpoch = 0;          //Thread::clock is reset at every synchronize(); epoch + clock is monotonic
   s64 busFreeAt = 0;           //when the last posted write leaves the bus
   s64 wbDone[WriteBufferEntries] = {}; u32 wbHead = 0, wbCount = 0;
+  u32  wbAddress = ~0u;        //RDRAM address of the line waiting in the write buffer
   bool wbPending = false;      //a dirty line waits to be written back after the fill that evicted it
   auto busNow() const -> s64 { return clockEpoch + Thread::clock; }
   auto busWait() -> void { s64 now = busNow(); if(busFreeAt > now) step((u32)(busFreeAt - now)); wbCount = 0; }
@@ -261,7 +262,7 @@ struct CPU : Thread {
 
       auto fill(u32 paddr, CPU& cpu) -> void {
         cpu.busWaitFill();
-        cpu.step((ICacheFillCycles + cpu.icacheBusyStall()) * 2);
+        cpu.step((ICacheFillCycles + cpu.icacheBusyStall(paddr)) * 2);
         const u32 tag = paddr & ~0x0000'0fffu;
         tagKey = tag;
         setValid(true);
