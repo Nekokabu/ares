@@ -40,6 +40,13 @@ auto RDP::serialize(serializer& s) -> void {
   s(timing.depthSeen);
   s(timing.depthLast);
   s(timing.zPassFraction);
+  s(timing.zPassLoss);
+  s(timing.frameWork);
+  s(timing.lossWork);
+  s(timing.lossData);
+  s(timing.lossInstruction);
+  s(timing.cpuLossData);
+  s(timing.cpuLossInstruction);
   s(timing.frameZPixels);
   s(timing.atomicPrim);
   s(timing.antialias);

@@ -84,7 +84,8 @@ struct RDP : Thread, Memory::RCP<RDP> {
   auto contendScale(u32 kind) -> f64;
   enum : u32 { CpuDataFill, CpuInstructionFill, CpuWriteBack, CpuUncachedWrite };
   auto timingCpu(u32 kind, f64 clocks, u32 address) -> f64;
-  auto timingSpan(s32 x, s32 y, u32 pixels) -> f64;
+  auto timingLoss(f64 cost, f64 data, f64 instruction) -> void;
+  auto timingSpan(s32 x, s32 y, u32 pixels, bool rectangle = false) -> f64;
   auto timingAdd(f64 cycles, f64 measured = 0.0) -> void;
   auto timingPlacement(s32 row) -> f64;
   auto timingAudio(u32 address) -> void;
@@ -164,6 +165,17 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    cpuColor[3] = {2.4, 5.8, 1.9};
     f64    cpuDepth[3] = {1.5, 3.4, 2.15};
     f64    cpuVi[3]    = {0.72, 1.8, 0.2}, cpuViAA2[3] = {0.38, 0.85, 0.2};
+    //what a cache line fill costs the RDP also depends on what the RDP is doing meanwhile (rdp_timing v60 to v68: the
+    //CPU's fills beside 78 game lists and variants of them, and beside lists of one kind of work each, VI off, in a
+    //megabyte the list does not use). Beside a list of fills of 33 pixels and more a data fill costs 12.2 clocks and an
+    //instruction fill 11.9, beside texture loads 4.2 / 4.0, beside triangle set-up and state commands 4.6 / 4.4; spans
+    //that pass the depth test 10 to 12 / 6 to 8 whatever their width, spans that fail it 9.7 down to 3 / 5 down to 2
+    //the wider they are; the values per kind of span are in timingSpan. Each frame's time is summed by kind, and the
+    //transfers beside the next frame cost the average: contendCpu and contendCpuI are where that average starts, and
+    //the other data transfers (write-back, uncached write) follow the data fill in proportion. Against the console
+    //over the 78 lists: rms 0.73 clocks (data fill) and 0.63 (instruction fill), 1.56 and 0.88 with the two constants.
+    f64    cpuLoad[2] = {4.2, 4.0};  //texture loads: data fill, instruction fill
+    f64    cpuRest[2] = {4.6, 4.4};  //triangle set-up, state commands and whatever else is not a span or a load
     //RDP clocks lost to an SP DMA (rdp_timing v52; the CPU starts transfers of 64 B to 1 KiB beside four game lists):
     //reading RDRAM 12.2 / 28.5 / 50.6 / 74.3 / 150 for 64 / 168 / 344 / 512 / 1024 B back to back, writing it
     //11.2 / 25.5 / 48.7 / 71.5 / 143; after a pause the first costs more (168 B read: 28.3, 29.6, 30, 31.5, 32.5 after
@@ -200,6 +212,11 @@ struct RDP : Thread, Memory::RCP<RDP> {
     n1     atomicPrim;             //Set_Other_Modes bits the model needs beyond the cycle type and depth/image read
     n1     antialias;
     u64    frameZPixels;           //depth-tested pixels drawn since the last Sync_Full
+    f64    zPassLoss = 1.0;        //share of depth-tested pixels taken to pass for what a CPU transfer costs: 1 / overdraw of the last frame
+    f64    frameWork;              //clocks of work queued since the last Sync_Full, as priced (before calibration and the VI's factor)
+    f64    lossWork;               //the part of it that timingLoss has counted (spans and loads)
+    f64    lossData, lossInstruction;                         //that time x clocks lost per data / instruction fill
+    f64    cpuLossData = 9.95, cpuLossInstruction = 6.1;      //the last finished frame's average loss per data / instruction fill
 
     //state decoded from the command stream (only what the model needs)
     n2     cycleType;
