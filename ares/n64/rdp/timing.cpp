@@ -329,28 +329,38 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
   }
 
   { //what a CPU cache line fill costs the RDP while it draws this span (data fill, instruction fill), by span width up
-    //to 2, 4, 8, 16, 32, 64 pixels and beyond. Measured beside lists of one kind of span each, VI off, the fills in a
-    //megabyte the list does not use (rdp_timing v63 / v64: fill, copy, write-only, failing spans; v65: triangles drawn
-    //far to near, so that every span passes; v68: a rectangle's write-only spans)
-    static const f64 zReadPass[2][7]    = {{12.4, 12.4, 11.9, 11.2,  9.8, 10.5, 11.5}, {6.9, 6.9, 6.9, 7.1, 6.2, 6.65, 8.0}};  //depth compare + update, IMAGE_READ, passing
-    static const f64 zWritePass[2][7]   = {{11.8, 11.8, 11.4, 11.0, 10.8, 10.5, 12.3}, {7.1, 7.1, 6.9, 6.7, 6.5, 6.3,  8.9}};  //the same without IMAGE_READ
-    static const f64 zComparePass[2][7] = {{10.7, 11.7, 11.1, 10.4,  9.0,  9.2,  9.6}, {6.7, 7.3, 7.4, 6.5, 5.8, 5.6,  5.9}};  //depth compare without update, passing
-    static const f64 zReadFail[2][7]    = {{ 9.7,  9.3,  8.6,  8.4,  6.3,  5.2,  5.7}, {5.1, 6.3, 6.1, 5.8, 4.5, 3.4,  2.9}};  //failing the depth test, IMAGE_READ
-    static const f64 zWriteFail[2][7]   = {{ 9.7,  9.3,  8.6,  7.5,  5.0,  3.2,  3.0}, {5.1, 6.0, 5.8, 5.0, 3.2, 1.9,  1.8}};  //failing, no IMAGE_READ
-    static const f64 blend[2][7]        = {{10.3, 11.0, 10.9, 10.8,  9.6, 10.5, 11.6}, {5.9, 6.2, 6.3, 6.9, 5.9, 6.4,  7.6}};  //IMAGE_READ without depth
-    static const f64 writeOnly[2][7]    = {{13.6, 13.6, 13.3, 12.9, 13.4, 14.0,  5.5}, {9.4, 9.4, 8.3, 7.2, 6.5, 5.8,  3.6}};  //no IMAGE_READ, no depth
+    //to 2, 4, 8, 16, 32, 64 pixels and beyond. Measured beside lists of one kind of span each, VI off, the fills back to
+    //back in a megabyte the list does not use, read from DPC_PIPEBUSY, which stops with the RDP (rdp_timing v72 / v73;
+    //the widths v72 did not measure again are v60's, read from DPC_CLOCK: at most 0.1 clocks high for data fills)
+    static const f64 zReadPass[2][7]    = {{12.4, 12.4, 11.8, 11.1,  9.8, 10.5, 11.5}, {6.7, 6.7, 6.4, 6.8, 6.1, 6.5,  7.8}};  //depth compare + update, IMAGE_READ, passing (drawn far to near)
+    static const f64 zWritePass[2][7]   = {{11.8, 11.8, 11.4, 11.0, 10.7, 10.5, 12.2}, {6.5, 6.5, 6.6, 6.7, 6.5, 6.25, 8.6}};  //the same without IMAGE_READ
+    static const f64 zComparePass[2][7] = {{10.7, 11.7, 11.1, 10.4,  9.0,  9.2,  9.4}, {6.7, 7.3, 7.4, 6.5, 5.8, 5.6,  5.4}};  //depth compare without update, passing
+    static const f64 zReadFail[2][7]    = {{ 9.7,  9.3,  8.6,  8.4,  6.3,  5.2,  4.0}, {5.1, 6.3, 6.1, 5.8, 4.5, 3.4,  2.9}};  //failing the depth test, IMAGE_READ
+    static const f64 zWriteFail[2][7]   = {{ 9.7,  9.3,  8.6,  7.5,  5.0,  3.2,  3.0}, {5.1, 6.0, 5.8, 5.0, 3.0, 1.65, 1.6}};  //failing, no IMAGE_READ
+    //IMAGE_READ without depth compare or update (v73; up to series v24 this row held the values of spans that still
+    //update the depth buffer): alike in both cycle types up to 32 pixels; texture rectangles apart from 33 pixels on
+    static const f64 blend1[2][7]       = {{9.65, 9.65, 10.0, 10.4, 10.0, 10.33, 8.94}, {4.45, 4.45, 5.3, 6.1, 5.3, 4.94, 3.2}};   //1-cycle
+    static const f64 blend2[2][7]       = {{9.65, 9.65, 10.0, 10.4, 10.0,  9.04, 9.06}, {4.45, 4.45, 5.3, 6.1, 5.3, 3.97, 1.67}};  //2-cycle
+    //no IMAGE_READ, no depth. Beyond 64 pixels the back-to-back fills cost 14 clocks and sparse ones 5.2 to 6.8: the
+    //sparse value is used (what Beetle Adventure Racing's second scene draws without depth costs 5.3 to 5.9: v68)
+    static const f64 writeOnly[2][7]    = {{13.5, 13.5, 13.2, 12.9, 13.4, 14.0,  5.7}, {7.8, 7.8, 7.4, 7.0, 6.4, 5.75, 3.4}};
     u32 n = pixels <= 2 ? 0 : pixels <= 4 ? 1 : pixels <= 8 ? 2 : pixels <= 16 ? 3 : pixels <= 32 ? 4 : pixels <= 64 ? 5 : 6;
     f64 data, instruction;
-    if(timing.cycleType == 3) { data = n >= 5 ? 12.15 : 7.1; instruction = n >= 5 ? 11.9 : 5.6; }  //fill: 33 pixels and more, narrower
-    else if(timing.cycleType == 2) { data = 6.1; instruction = 4.6; }                              //copy
+    if(timing.cycleType == 3) { data = n >= 5 ? 12.1 : 7.1; instruction = n >= 5 ? 11.7 : 5.4; }  //fill: 33 pixels and more, narrower
+    else if(timing.cycleType == 2) { data = 6.0; instruction = 4.3; }                             //copy
     else if(!timing.zCompare && !timing.zUpdate) {
-      if(timing.imageRead) { data = blend[0][n]; instruction = blend[1][n]; }
-      else if(rectangle) { data = 8.8; instruction = 4.6; }
+      if(timing.imageRead) {
+        auto blend = timing.cycleType == 1 ? blend2 : blend1;
+        data = blend[0][n]; instruction = blend[1][n];
+        if(rectangle && n >= 5) {  //a 320-pixel-wide blended texture rectangle
+          data = timing.cycleType == 1 ? 8.76 : 8.83; instruction = timing.cycleType == 1 ? 1.33 : 3.02;
+        }
+      }
+      else if(rectangle) { data = 8.7; instruction = 4.5; }
       else { data = writeOnly[0][n]; instruction = writeOnly[1][n]; }
     } else {
-      //a depth-compared span counts as passing for the share 1 / overdraw of the last frame and as failing for the rest
-      //(rdp_timing v65: the same game lists drawn with every test passing and with every test failing; v67: Donkey Kong
-      //64's depth-compared part behaves as if 0.56 of it passed, 1 / overdraw gives 0.57)
+      //a depth-compared span counts as passing for the share 1 / overdraw of the last frame and as failing for the rest.
+      //The share itself is not measured: with it the game lists agree best (rdp_timing v61 to v65 against this table)
       auto pass = !timing.zUpdate ? zComparePass : timing.imageRead ? zReadPass : zWritePass;
       auto fail = timing.imageRead ? zReadFail : zWriteFail;
       f64 q = timing.zCompare ? timing.zPassLoss : 1.0;
