@@ -23,6 +23,14 @@ struct VI : Thread, Memory::RCP<VI> {
   auto refresh() -> void;
   auto power(bool reset) -> void;
   auto active() -> bool { return io.colorDepth != 0; }
+  //is the VI reading the frame buffer just now? Only on the lines of the picture (VI_V_VIDEO, in half-lines): during
+  //vertical blanking it leaves RDRAM alone. On the console the RDP and the RSP run at their VI-off speed for those 0.097 VI
+  //of every field (task_timing v26: the progress of a task replayed with the VI on, sampled every 1/50 VI)
+  auto picture() -> bool {
+    if(!active()) return false;
+    u32 half = (u32)io.vcounter << 1 | (u32)io.field;
+    return half >= (u32)io.vstart && half < (u32)io.vend;
+  }
 
   //io.cpp
   auto readWord(u32 address, Thread& thread) -> u32;

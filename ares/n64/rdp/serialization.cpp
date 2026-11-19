@@ -53,6 +53,8 @@ auto RDP::serialize(serializer& s) -> void {
   s(timing.submitted);
   s(timing.completed);
   s(timing.pending);
+  s(timing.pendingVi);
+  s(timing.viCarry);
   s(timing.syncQueued);
   s(timing.syncTargets);
   s(timing.framePixels);

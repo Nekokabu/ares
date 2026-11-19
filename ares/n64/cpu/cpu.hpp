@@ -66,6 +66,7 @@ struct CPU : Thread {
   enum : u32 { ICacheFillCycles = 48, DCacheFillCycles = 40, DCacheWriteBackCycles = 25 };  //cpu_timing v14: fill 41 incl. the load, write-back 25
   enum : u32 { ViStallFill = 6, ViStallIFill = 6, ViStallWriteBack = 2 };
   u32 viStallCycles = ViStallFill;  //the VI part of the stall for the transfer in progress
+  f64 viStallCarry = 0.0;           //its fraction of a cycle carried to the next transfer
   //The write buffer (cpu_timing v14/v18). Stores that leave the CPU (uncached RDRAM, RCP registers,
   //dirty cache lines) are posted to a 4-entry buffer and drained in order: an uncached RDRAM word
   //occupies the bus for 16 cycles (a 16-byte line 17), an SP/DP register write 10, an MI register 2.

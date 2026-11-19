@@ -103,7 +103,10 @@ auto RDP::timingAdd(f64 cycles, f64 measured) -> void {
   //in AA mode 2 (resample only, the MGC demo's) the VI slows the whole list, not only its spans and loads: the console's
   //lists take 1.026 to 1.035 times as long with the VI on whatever they consist of (rdp_timing v29 / v42 / v53; the
   //factor on spans and loads alone gave 1.023 to 1.026, least for the lists of small triangles)
-  if(vi.io.antialias == 2) cycles *= viModeFactor();
+  if(vi.io.antialias == 2) { f64 part = cycles * (viPictureFactor() - 1.0); timing.viPart += part; cycles += part; }
+  f64 viPart = min(timing.viPart, cycles) * timing.calibration;  //what the VI adds to this command while it reads the picture
+  timing.viPart = 0.0;
+  timing.pendingVi += viPart * 3.0;
   cycles = cycles * timing.calibration + measured;  //'measured' is in real clocks already
   timing.frameCycles += (u64)cycles;
   timing.accumulated += cycles * 3.0;
@@ -122,7 +125,7 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
     if(megabyte == (timing.colorAddress & 0xffffff) >> 20) place = timing.cpuColor[kind];
     else if((timing.depthSeen || timing.depthLast) && megabyte == (timing.depthAddress & 0xffffff) >> 20) place = timing.cpuDepth[kind];
     else if(!command.source && megabyte == (u32)command.current >> 20) place = timing.cpuList[kind];
-    if(vi.active() && megabyte == ((u32)vi.io.dramAddress & 0xffffff) >> 20) extra = vi.io.antialias < 2 ? timing.cpuVi[kind] : timing.cpuViAA2[kind];
+    if(vi.picture() && megabyte == ((u32)vi.io.dramAddress & 0xffffff) >> 20) extra = (vi.io.antialias < 2 ? timing.cpuVi[kind] : timing.cpuViAA2[kind]) * timing.viPicture;
   }
   //what the RDP did in the last finished frame decides what a transfer in an unused megabyte costs it (timingLoss)
   if(kind == CpuInstructionFill) clocks = timing.cpuLossInstruction;
@@ -191,20 +194,32 @@ auto RDP::timingMode() -> u32 {
   return timing.mode = mode;
 }
 
-//how much the VI's framebuffer fetch slows the RDP in the current VI mode (see rdp.hpp)
+//how much the VI's framebuffer fetch slows the RDP just now: nothing while the VI is outside the picture
 auto RDP::viModeFactor() -> f64 {
+  return vi.picture() ? viPictureFactor() : 1.0;
+}
+
+//a span or a load in AA modes 0 / 1 / 3: priced as if the VI read the picture all the time; the part it adds is kept
+//apart (timing.pendingVi) and not spent while the VI is outside the picture (timingStep)
+auto RDP::timingVi(f64 cost) -> f64 {
+  if(vi.io.antialias == 2) return cost;  //AA mode 2: on the whole list (timingAdd)
+  f64 part = cost * (viPictureFactor() - 1.0);
+  timing.viPart += part;
+  return cost + part;
+}
+
+//how much the VI's framebuffer fetch slows the RDP in the current VI mode while it reads the picture (see rdp.hpp)
+auto RDP::viPictureFactor() -> f64 {
   if(!vi.active()) return 1.0;
   f64 f = vi.io.antialias == 3 ? timing.viFactorAA3 : vi.io.antialias == 2 ? timing.viFactorAA2 : timing.viFactorAA0;
   u32 bytes = ((u32)vi.io.width ? (u32)vi.io.width : 320u) * (vi.io.colorDepth == 3 ? 4u : 2u);
   if(bytes > 640 && vi.io.antialias < 2) f = 1.0 + (f - 1.0) * (1.0 + timing.viWidthScale * ((f64)bytes / 640.0 - 1.0));
-  return f;
+  return 1.0 + (f - 1.0) * timing.viPicture;
 }
 
 //what a span or load costs in a running game relative to the idle-console tables
 auto RDP::timingScale(bool memoryBound) -> f64 {
-  f64 f = memoryBound ? timing.contentionZ : timing.contentionPlain;
-  if(vi.io.antialias != 2) f *= viModeFactor();  //AA mode 2: on the whole list (timingAdd)
-  return f;
+  return memoryBound ? timing.contentionZ : timing.contentionPlain;  //the VI's part: timingVi
 }
 
 //what a bus transfer of another master costs the RDP, scaled by the VI's own traffic (rdp_timing v56)
@@ -293,7 +308,7 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
   //other bus masters (CPU, RSP, VI) lengthen every span: measured as a factor on the span
   f64 pipe = pixels * timing.pipeCycles;
   if(cost < pipe) cost = pipe;
-  cost *= timingScale(timing.memoryBound);
+  cost = timingVi(cost * timingScale(timing.memoryBound));
   if(timing.memoryBound) {
     cost += timing.spanPenalty;
     //with the pixels outside the scissor charged (timingTriangle), the per-span prices can follow the
@@ -558,9 +573,25 @@ auto RDP::timingSyncFull() -> void {
 //advance the RDP by up to 'clocks' system clocks of queued work; returns the clocks consumed
 auto RDP::timingStep(u32 clocks) -> u32 {
   if(timing.pending == 0) return 0;
-  if((u64)clocks > timing.pending) clocks = (u32)timing.pending;
-  timing.pending -= clocks;
-  timing.completed += clocks;
+  u64 work = clocks;
+  if(timing.pendingVi > 0.0 && !vi.picture()) {
+    //the VI is outside the picture: the queued work goes without the part the VI's traffic adds to it
+    f64 rest = max(1.0, (f64)timing.pending - timing.pendingVi);
+    f64 done = clocks * ((f64)timing.pending / rest) + timing.viCarry;
+    work = (u64)done;
+    timing.viCarry = done - (f64)work;
+    if(work > timing.pending) {
+      clocks = max(1u, (u32)(rest + 0.5));  //what is left takes its time without the VI's part
+      work = timing.pending;
+      timing.viCarry = 0.0;
+    }
+  } else if(work > timing.pending) {
+    work = timing.pending;
+    clocks = (u32)work;
+  }
+  timing.pendingVi = work < timing.pending ? timing.pendingVi * (1.0 - (f64)work / (f64)timing.pending) : 0.0;
+  timing.pending -= work;
+  timing.completed += work;
   while(timing.syncQueued && timing.completed >= timing.syncTargets[0]) {
     timing.syncQueued--;
     for(u32 n : range(timing.syncQueued)) timing.syncTargets[n] = timing.syncTargets[n + 1];
@@ -658,7 +689,7 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
   case 0x30: { //Load_TLUT
     s32 s0 = n12(op >> 44) >> 2, s1 = n12(op >> 12) >> 2;
     u32 count = s1 >= s0 ? s1 - s0 + 1 : 0;
-    f64 cost = rdp_tm_load_tlut(count) * timingScale(false);
+    f64 cost = timingVi(rdp_tm_load_tlut(count) * timingScale(false));
     timingLoss(cost, timing.cpuLoad[0], timing.cpuLoad[1]);
     timingAdd(cost);
   } break;
@@ -667,7 +698,7 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
     s32 s0 = n12(op >> 44), s1 = n12(op >> 12);
     u32 texels = s1 >= s0 ? s1 - s0 + 1 : 0;
     u32 bytes = texelBytes2(texels) >> 1;
-    f64 cost = rdp_tm_load_block((bytes + 1) >> 1) * timingScale(false);
+    f64 cost = timingVi(rdp_tm_load_block((bytes + 1) >> 1) * timingScale(false));
     timingLoss(cost, timing.cpuLoad[0], timing.cpuLoad[1]);
     timingAdd(cost);
   } break;
@@ -684,7 +715,7 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
     //rows of the source image further apart than 512 / 1024 bytes cost 1.2 / 2.3 clocks more each (rdp_timing v34: a 32x32
     //RGBA16 tile out of a 320-pixel-wide image +4.8%, out of a 640-pixel-wide one +8.5%)
     f64 strideCost = stride >= 1024 ? timing.loadStrideWide : stride >= 512 ? timing.loadStride : 0.0;
-    f64 cost = (rdp_tm_load_tile(address, stride, rowBytes, h) + strideCost * h) * timingScale(false);
+    f64 cost = timingVi((rdp_tm_load_tile(address, stride, rowBytes, h) + strideCost * h) * timingScale(false));
     timingLoss(cost, timing.cpuLoad[0], timing.cpuLoad[1]);
     timingAdd(cost);
   } break;

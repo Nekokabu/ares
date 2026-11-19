@@ -27,6 +27,7 @@ auto RDP::crash(const char *reason) -> void {
   command.pipeBusy = 1;
   command.bufferBusy = 1;
   timing.pending = 0;
+  timing.pendingVi = timing.viPart = timing.viCarry = 0.0;
   timing.syncQueued = 0;
   timing.rangeCount = 0;
   timing.rangeFresh = 0;

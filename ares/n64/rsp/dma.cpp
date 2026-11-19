@@ -1,5 +1,5 @@
 auto RSP::dmaQueue(u32 clocks, Thread& thread) -> void {
-  if(rdp.timing.enable && vi.active()) clocks = (u32)(clocks * (vi.io.antialias < 2 ? DmaViFactor : DmaViFactorAA3));
+  if(rdp.timing.enable && vi.picture()) clocks = (u32)(clocks * (1.0 + ((vi.io.antialias < 2 ? DmaViFactor : DmaViFactorAA3) - 1.0) * rdp.timing.viPicture));  //only while the VI reads the picture
   dma.clock = (Thread::clock - thread.clock) - clocks;
 }
 
@@ -34,12 +34,12 @@ auto RSP::dmaContention(bool start) -> f64 {
     bool depth = t.depthSeen || t.depthLast;  //the frame being drawn, or the one before it, uses the depth buffer
     if(megabyte == (t.colorAddress & 0xffffff) >> 20) clocks += t.dmaColor;
     else if(depth && megabyte == (t.depthAddress & 0xffffff) >> 20) clocks += t.dmaDepth;
-    if(vi.active() && megabyte == ((u32)vi.io.dramAddress & 0xffffff) >> 20) {
+    if(vi.picture() && megabyte == ((u32)vi.io.dramAddress & 0xffffff) >> 20) {
       if(vi.io.antialias < 2) extra = (dma.busy.read ? t.dmaVi : t.dmaViWrite) + units * t.dmaViUnit + (gap >= 38 ? (dma.busy.read ? t.dmaViGap : t.dmaViGapWrite) : 0.0);
       else extra = t.dmaViAA2 + units * t.dmaViUnitAA2 + (gap >= 38 && dma.busy.read ? t.dmaViGapAA2 : 0.0);
     }
   }
-  return clocks * rdp.contendScale(RDP::ContendDma) + extra;
+  return clocks * rdp.contendScale(RDP::ContendDma) + extra * t.viPicture;
 }
 
 auto RSP::dmaTransferStart(Thread& thread) -> void {

@@ -195,7 +195,12 @@ auto CPU::icacheFillLine(u64 vaddr, u32 paddr) -> void {
 
 auto CPU::rdpBusyStall(u32 cycles, f64 rdpClocks, u32 kind, u32 address) -> u32 {
   u32 total = 0;
-  if(rdp.timing.enable && vi.active() && vi.io.antialias < 2) total += viStallCycles;  //the VI's three-line fetch
+  if(rdp.timing.enable && vi.picture() && vi.io.antialias < 2) {  //the VI's three-line fetch, while it reads the picture
+    viStallCarry += viStallCycles * rdp.timing.viPicture;
+    u32 stall = (u32)viStallCarry;
+    viStallCarry -= stall;
+    total += stall;
+  }
   if(rdp.timing.enable && rsp.dma.busy.any()) {  //an SP DMA in flight: the two transfers delay each other (rsp_timing v19)
     rsp.dma.clock -= RSP::DmaCpuPenaltyClocks;
     total += RSP::DmaCpuStallCycles;
