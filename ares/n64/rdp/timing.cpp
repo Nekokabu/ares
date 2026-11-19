@@ -92,7 +92,10 @@ auto RDP::timingAudio(u32 address) -> void {
   u32 megabyte = (address & 0xffffff) >> 20;
   f64 clocks = timing.audioSample;
   if(megabyte == (timing.colorAddress & 0xffffff) >> 20) clocks = timing.audioSampleColor;
-  else if(!command.source && megabyte == (u32)command.current >> 20) clocks = timing.audioSampleList;
+  else if(!command.source && megabyte == (u32)command.current >> 20) {
+    clocks = timing.audioSampleList;
+    if(!rsp.status.halted) clocks = timing.audioSampleListTask * contendScale(ContendDma);  //a task feeding the list
+  }
   timingDelay(clocks);
 }
 
@@ -206,6 +209,18 @@ auto RDP::timingVi(f64 cost) -> f64 {
   f64 part = cost * (viPictureFactor() - 1.0);
   timing.viPart += part;
   return cost + part;
+}
+
+//a texture load: as timingVi, and more of it when the texture is in the megabyte the VI shows
+auto RDP::timingLoad(f64 cost) -> f64 {
+  cost *= timingScale(false);
+  f64 priced = timingVi(cost);
+  if(vi.active() && vi.io.antialias < 2 && (timing.textureAddress & 0xffffff) >> 20 == ((u32)vi.io.dramAddress & 0xffffff) >> 20) {
+    f64 part = cost * timing.loadVi;
+    timing.viPart += part;
+    priced += part;
+  }
+  return priced;
 }
 
 //how much the VI's framebuffer fetch slows the RDP in the current VI mode while it reads the picture (see rdp.hpp)
@@ -689,7 +704,7 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
   case 0x30: { //Load_TLUT
     s32 s0 = n12(op >> 44) >> 2, s1 = n12(op >> 12) >> 2;
     u32 count = s1 >= s0 ? s1 - s0 + 1 : 0;
-    f64 cost = timingVi(rdp_tm_load_tlut(count) * timingScale(false));
+    f64 cost = timingLoad(rdp_tm_load_tlut(count));
     timingLoss(cost, timing.cpuLoad[0], timing.cpuLoad[1]);
     timingAdd(cost);
   } break;
@@ -698,7 +713,7 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
     s32 s0 = n12(op >> 44), s1 = n12(op >> 12);
     u32 texels = s1 >= s0 ? s1 - s0 + 1 : 0;
     u32 bytes = texelBytes2(texels) >> 1;
-    f64 cost = timingVi(rdp_tm_load_block((bytes + 1) >> 1) * timingScale(false));
+    f64 cost = timingLoad(rdp_tm_load_block((bytes + 1) >> 1));
     timingLoss(cost, timing.cpuLoad[0], timing.cpuLoad[1]);
     timingAdd(cost);
   } break;
@@ -715,7 +730,7 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
     //rows of the source image further apart than 512 / 1024 bytes cost 1.2 / 2.3 clocks more each (rdp_timing v34: a 32x32
     //RGBA16 tile out of a 320-pixel-wide image +4.8%, out of a 640-pixel-wide one +8.5%)
     f64 strideCost = stride >= 1024 ? timing.loadStrideWide : stride >= 512 ? timing.loadStride : 0.0;
-    f64 cost = timingVi((rdp_tm_load_tile(address, stride, rowBytes, h) + strideCost * h) * timingScale(false));
+    f64 cost = timingLoad(rdp_tm_load_tile(address, stride, rowBytes, h) + strideCost * h);
     timingLoss(cost, timing.cpuLoad[0], timing.cpuLoad[1]);
     timingAdd(cost);
   } break;

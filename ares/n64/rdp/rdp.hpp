@@ -84,6 +84,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
   auto contendScale(u32 kind) -> f64;
   auto viPictureFactor() -> f64;
   auto timingVi(f64 cost) -> f64;
+  auto timingLoad(f64 cost) -> f64;
   enum : u32 { CpuDataFill, CpuInstructionFill, CpuWriteBack, CpuUncachedWrite };
   auto timingCpu(u32 kind, f64 clocks, u32 address) -> f64;
   auto timingLoss(f64 cost, f64 data, f64 instruction) -> void;
@@ -121,6 +122,14 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //RDP clocks lost to each sample the AI fetches from RDRAM (rdp_timing v54: 28458 clocks over 10473 samples
     //with the buffer in an unrelated megabyte, 27807 / 4706 in the colour buffer's, 25571 / 4706 in the command list's)
     f64    audioSample = 2.7, audioSampleColor = 5.9, audioSampleList = 5.4;
+    //beside a running graphics task the same fetch costs more: six of Beetle Adventure Racing's tasks replayed with the AI
+    //playing as in the game (22047 Hz, its buffers in the megabyte of the output FIFO) take 0.0022 to 0.0062 VI longer with
+    //the VI off and 0.0036 to 0.0076 VI in the game's VI mode (task_timing v26); 14 clocks per sample while the RSP runs,
+    //scaled by the VI as an SP DMA is, gives 0.0023 to 0.0059 and 0.0029 to 0.0074
+    f64    audioSampleListTask = 14.0;
+    //a texture load whose source is in the megabyte the VI shows, AA modes 0 / 1: so much longer while the VI reads the
+    //picture (task_timing v26: DPC_TMEM +3.4% with the VI on the buffer the game showed, the other masters unchanged)
+    f64    loadVi = 0.05;
     //the other bus masters are charged as they happen (timingDelay) instead of a fixed factor
     f64    contentionZ = 1.0;      //scale on read-modify-write spans (image read / depth) beyond the per-transfer charges below
     f64    contentionPlain = 1.0;  //the same for write-only spans (plain 1/2-cycle, fill, copy) and TMEM loads
