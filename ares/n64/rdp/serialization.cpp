@@ -48,6 +48,7 @@ auto RDP::serialize(serializer& s) -> void {
   s(timing.cpuLossData);
   s(timing.cpuLossInstruction);
   s(timing.frameZPixels);
+  s(timing.frameZArea);
   s(timing.atomicPrim);
   s(timing.antialias);
   s(timing.submitted);

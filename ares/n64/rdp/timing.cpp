@@ -67,6 +67,7 @@ auto RDP::timingReset() -> void {
   timing.contendDmaRead = t.contendDmaRead; timing.contendDmaReadUnit = t.contendDmaReadUnit; timing.contendDmaReadGap = t.contendDmaReadGap;
   timing.contendDmaWrite = t.contendDmaWrite; timing.contendDmaWriteUnit = t.contendDmaWriteUnit; timing.contendDmaWriteGap = t.contendDmaWriteGap;
   timing.zPassFraction = t.zPassFraction;
+  timing.zShadow = t.zShadow;
   timing.zPassAuto = t.zPassAuto; timing.zFailWidth = t.zFailWidth;
   timing.zPassLoss = timing.zPassAuto ? 1.0 : timing.zPassFraction;
   for(u32 n : range(2)) { timing.cpuLoad[n] = t.cpuLoad[n]; timing.cpuRest[n] = t.cpuRest[n]; }
@@ -244,6 +245,69 @@ auto RDP::contendScale(u32 kind) -> f64 {
   return 1.0 + (viModeFactor() - 1.0) * scale;
 }
 
+//the RDP's depth buffer format: 18-bit depth stored as 3-bit exponent + 11-bit mantissa (and 2 bits of dz)
+static auto zCompress(u32 z) -> u32 {
+  if(z < 0x20000) return z >> 6;
+  if(z < 0x30000) return 1 << 11 | (z - 0x20000) >> 5;
+  if(z < 0x38000) return 2 << 11 | (z - 0x30000) >> 4;
+  if(z < 0x3c000) return 3 << 11 | (z - 0x38000) >> 3;
+  if(z < 0x3e000) return 4 << 11 | (z - 0x3c000) >> 2;
+  if(z < 0x3f000) return 5 << 11 | (z - 0x3e000) >> 1;
+  if(z < 0x3f800) return 6 << 11 | (z - 0x3f000);
+  return 7 << 11 | (z - 0x3f800 > 0x7ff ? 0x7ff : z - 0x3f800);
+}
+static auto zDecompress(u32 c) -> u32 {
+  static const u32 shift[8] = {6, 5, 4, 3, 2, 1, 0, 0};
+  static const u32 base[8] = {0, 0x20000, 0x30000, 0x38000, 0x3c000, 0x3e000, 0x3f000, 0x3f800};
+  u32 e = c >> 11 & 7;
+  return base[e] + ((c & 0x7ff) << shift[e]);
+}
+
+//the depth test of a span on the shadow depth buffer: how many of its pixels pass (all, if it is not known)
+auto RDP::zShadowTest(s32 x, s32 y, u32 pixels) -> u32 {
+  if(!timing.zShadow || !timing.zPassAuto || !timing.spanZKnown || x < 0 || y < 0 || y >= 1024) return pixels;
+  u32 width = timing.colorWidth + 1;
+  if(timing.zShadowAddress != (timing.depthAddress & 0xffffff) || timing.zShadowWidth != width) {
+    timing.zShadowAddress = timing.depthAddress & 0xffffff; timing.zShadowWidth = width;
+    timing.zShadowBuffer.assign((size_t)width * 1024, (u16)zCompress(0x3ffff));
+  }
+  u16* row = timing.zShadowBuffer.data() + (size_t)y * width;
+  u32 pass = 0;
+  for(u32 i = 0; i < pixels; i++) {
+    u32 px = (u32)x + i;
+    if(px >= width) break;
+    f64 zf = timing.spanZ + timing.spanDzdx * (px + 0.5);
+    s64 zi = (s64)zf >> 13;
+    u32 z = zi < 0 ? 0 : zi > 0x3ffff ? 0x3ffff : (u32)zi;
+    u32 old = zDecompress(row[px]);
+    bool ok = true;
+    if(timing.zCompare) {
+      if(timing.zModeT == 3) ok = (z > old ? z - old : old - z) <= (u32)timing.spanDz;  //decal: on the surface already there
+      else {
+        //the RDP lets a pixel pass that lies within dz behind what a primitive has stored, and the stored value has lost
+        //its low bits (a second pass over the same surface must not fail); what a fill rectangle cleared has no dz.
+        //Bit 14 of the shadow marks a value written by a primitive
+        static const u32 step[8] = {64, 32, 16, 8, 4, 2, 1, 1};
+        ok = old == 0x3ffff || (row[px] & 0x4000 ? z <= old + (u32)timing.spanDz + step[row[px] >> 11 & 7] : z < old);
+      }
+    }
+    if(ok) {
+      pass++;
+      if(timing.zUpdate) row[px] = (u16)(zCompress(z) | 0x4000);
+    }
+  }
+  return pass;
+}
+
+//a fill rectangle into the depth buffer (the games clear it so): the shadow takes the fill value
+auto RDP::zShadowFill(s32 x0, s32 y0, s32 x1, s32 y1) -> void {
+  if(!timing.zShadow || timing.zShadowAddress != (timing.colorAddress & 0xffffff)) return;
+  u32 width = timing.zShadowWidth;
+  u16 v = (u16)(timing.fillColorT >> 16 >> 2 & 0x3fff);
+  for(s32 y = max(0, y0); y < min(1024, y1); y++)
+    for(s32 x = max(0, x0); x < min((s32)width, x1); x++) timing.zShadowBuffer[(size_t)y * width + x] = v;
+}
+
 //cost of one span of 'pixels' pixels whose first pixel is at (x, y) of the color image
 auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
   if(pixels == 0) return 0.0;
@@ -262,6 +326,12 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
 
   f64 cost = rdp_tm_span(mode, address, w);
   bool compareBlend = false;
+  //the depth test on the shadow of the depth buffer: the share of the span's pixels that pass, and whether all fail
+  bool zDepth = timing.cycleType < 2 && (timing.zCompare || timing.zUpdate);
+  bool zKnown = zDepth && timing.zShadow && timing.zPassAuto && timing.spanZKnown;
+  u32 zPassed = zKnown ? zShadowTest(x, y, pixels) : pixels;
+  f64 zShare = zKnown ? (f64)zPassed / pixels : timing.zPassFraction;  //passing pixels
+  f64 zHidden = zKnown ? (zPassed == 0 ? 1.0 : 0.0) : 1.0 - timing.zPassFraction;  //the whole span fails
   if(timing.cycleType < 2 && (timing.zCompare || timing.zUpdate)) {
     //the tables hold "every pixel passes" (zpass) and "every pixel fails" (zfail);
     //blend the two by the assumed pass rate. Compare-only and update-only were
@@ -275,6 +345,7 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
     f64 pass = rdp_tm_span(zpass, address, w);
     f64 fail = rdp_tm_span(zfail, address, w);
     timing.frameZPixels += pixels;
+    { f64 a = (f64)(timing.scissorX1 - timing.scissorX0) * (timing.scissorY1 - timing.scissorY0); if(a > timing.frameZArea) timing.frameZArea = a; }
     if(both) {
       //a span whose pixels all fail the depth test is 15-40 clocks cheaper (no writes), but a span
       //with even one passing pixel costs the full read-modify-write: the games' frames replayed with
@@ -286,10 +357,10 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
       //a wider one. A wider span is rarely hidden as a whole, but its failing pixels still save part of the writes:
       //a quarter of the difference at 16 pixels, half at 32 and three quarters from 64 on (rdp_timing v50: 512
       //overlapping triangles at one depth, 3-74% of their pixels failing).
-      if(w <= (s32)timing.zFailWidth) cost += (fail - pass - (stride > 640 ? 6.0 : 4.0)) * (1.0 - timing.zPassFraction);
+      if(w <= (s32)timing.zFailWidth) cost += (fail - pass - (stride > 640 ? 6.0 : 4.0)) * zHidden;
       else {
         f64 g = w >= 64 ? 0.75 : w >= 32 ? 0.5 + 0.25 * (w - 32) / 32.0 : 0.25 + 0.25 * (w - 16) / 16.0;
-        cost += (fail - pass) * g * (1.0 - timing.zPassFraction);
+        cost += (fail - pass) * g * (1.0 - zShare);
       }
     } else if(timing.zCompare && timing.imageRead) {
       //depth compare without update on a blended span (the MGC 2011 demo's particles, decals): on the console
@@ -307,7 +378,7 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
         if(w <= 32) return a16 + (a32 - a16) * (w - 16) / 16.0;
         return a32 + (a64 - a32) * (w - 32) / 32.0;  //and on at the 32-64 slope
       };
-      f64 f = w <= (s32)timing.zFailWidth ? timing.zPassFraction : 1.0;
+      f64 f = w <= (s32)timing.zFailWidth ? 1.0 - zHidden : 1.0;
       cost += lerp(23.0, 23.2, 28.0, 35.1, 49.2, 79.8) * f + lerp(7.6, 5.4, 6.7, 7.8, 12.6, 13.7) * (1.0 - f);
       compareBlend = true;
     } else {
@@ -316,7 +387,7 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
       f64 scaled = rdp_tm_span(partial, address, w) * (ref > 0.0 ? pass / ref : 1.0);
       cost += scaled - pass;
       //a compare-only span whose pixels all fail costs what a failing compare + update span costs (rdp_timing v50)
-      if(timing.zCompare && w <= (s32)timing.zFailWidth) cost += (fail - scaled - (stride > 640 ? 6.0 : 3.0)) * (1.0 - timing.zPassFraction);
+      if(timing.zCompare && w <= (s32)timing.zFailWidth) cost += (fail - scaled - (stride > 640 ? 6.0 : 3.0)) * zHidden;
     }
   }
 
@@ -393,7 +464,7 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
       //The share itself is not measured: with it the game lists agree best (rdp_timing v61 to v65 against this table)
       auto pass = !timing.zUpdate ? zComparePass : timing.imageRead ? zReadPass : zWritePass;
       auto fail = timing.imageRead ? zReadFail : zWriteFail;
-      f64 q = timing.zCompare ? timing.zPassLoss : 1.0;
+      f64 q = !timing.zCompare ? 1.0 : zKnown ? zShare : timing.zPassLoss;
       data = q * pass[0][n] + (1.0 - q) * fail[0][n];
       instruction = q * pass[1][n] + (1.0 - q) * fail[1][n];
     }
@@ -458,6 +529,18 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
     f64 walk = timing.rowAbove * rowsAbove - overlap;
     if(walk > 0.0) cycles += walk;
   }
+  //the depth coefficients (after the shade and texture ones), for the depth test on the shadow buffer; primitive depth
+  //when the other modes say so
+  f64 zTop = 0.0, dzdx = 0.0, dzde = 0.0;
+  if(zbuffer) {
+    u32 k = 4 + (shade ? 8 : 0) + (texture ? 8 : 0);
+    zTop = (s32)(u32)(ops[k] >> 32); dzdx = (s32)(u32)ops[k]; dzde = (s32)(u32)(ops[k + 1] >> 32);
+    f64 dzdy = (s32)(u32)ops[k + 1];
+    timing.spanZKnown = true;
+    if(timing.zSourceT) { timing.spanZ = (f64)timing.primZ * 65536.0; timing.spanDzdx = 0.0; timing.spanDz = 1.0; }
+    else { timing.spanDzdx = dzdx; timing.spanDz = (fabs(dzdx) + fabs(dzdy)) / 8192.0 + 1.0; }
+  } else timing.spanZKnown = timing.zSourceT && (timing.zCompare || timing.zUpdate);
+  if(!zbuffer && timing.spanZKnown) { timing.spanZ = (f64)timing.primZ * 65536.0; timing.spanDzdx = 0.0; timing.spanDz = 1.0; }
   u32 widest = 0, spans = 0;
   for(s32 row = rowStart; row < rowEnd; row++) {
     f64 yc = row + 0.5;
@@ -510,8 +593,10 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
     if(pixels == 0) pixels = 1;
     if(pixels > widest) widest = pixels;
     spans++;
+    if(zbuffer && !timing.zSourceT) timing.spanZ = zTop + dzde * (yc - fyh) - dzdx * xMajor;
     cycles += timingSpan((s32)floor(x0), row, pixels);
   }
+  timing.spanZKnown = false;
   //per-primitive overhead (can be slightly negative: setup overlaps the previous primitive)
   cycles += rdp_tm_prim_overhead((enum rdp_tm_mode)timing.mode, widest ? widest : 1);
   if(shade || texture) cycles += 3.0;
@@ -557,9 +642,13 @@ auto RDP::timingRectangle(s32 x0, s32 y0, s32 x1, s32 y1, bool fill) -> void {
   if(py1 > timing.scissorY1) py1 = timing.scissorY1;
   f64 cycles = 0.0;
   u32 width = px1 > px0 ? px1 - px0 : 0;
+  if(fill && timing.cycleType == 3 && (timing.colorAddress & 0xffffff) == timing.zShadowAddress) zShadowFill(px0, py0, px1, py1);
+  timing.spanZKnown = timing.zCompare || timing.zUpdate;
+  timing.spanZ = timing.zSourceT ? (f64)timing.primZ * 65536.0 : 0.0; timing.spanDzdx = 0.0; timing.spanDz = 1.0;
   if(width && py1 > py0) {
     for(s32 row = py0; row < py1; row++) cycles += timingSpan(px0, row, width, true);
   }
+  timing.spanZKnown = false;
   cycles += rdp_tm_prim_overhead((enum rdp_tm_mode)timing.mode, width ? width : 1);
   timingAdd(cycles, timingPlacement(py0));
 }
@@ -629,7 +718,9 @@ auto RDP::timingComplete() -> void {
     //estimate the share of depth-tested pixels that pass from the overdraw of the frame just
     //finished: drawing n layers in random order, the k-th layer passes with probability 1/k,
     //so the fraction is H(n)/n (1.0 for a single layer, 0.75 for two, ~0.6 for three)
-    f64 area = (f64)(timing.scissorX1 - timing.scissorX0) * (timing.scissorY1 - timing.scissorY0);
+    //over the area the depth-tested spans were drawn in: the scissor in force at the Sync_Full is often another one
+    //(Beetle Adventure Racing draws its 3D view in 276 x 148 and its 2D overlay full screen: 1.9 times the area)
+    f64 area = timing.frameZArea > 0.0 ? timing.frameZArea : (f64)(timing.scissorX1 - timing.scissorX0) * (timing.scissorY1 - timing.scissorY0);
     if(area > 0 && timing.frameZPixels > 0) {
       f64 n = timing.frameZPixels / area;
       if(n < 1.0) n = 1.0;
@@ -642,6 +733,7 @@ auto RDP::timingComplete() -> void {
     }
   }
   timing.frameZPixels = 0;
+  timing.frameZArea = 0.0;
   timing.framePixels = 0;
   timing.frameCycles = 0;
 }
@@ -697,6 +789,8 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
     timing.zCompare  = n1(op >>  4);
     timing.atomicPrim = n1(op >> 55);
     timing.antialias  = n1(op >>  3);
+    timing.zModeT     = n2(op >> 10);
+    timing.zSourceT   = n1(op >>  2);
     timingMode();
     timingAdd(state);
   } break;
@@ -733,6 +827,16 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
     f64 cost = timingLoad(rdp_tm_load_tile(address, stride, rowBytes, h) + strideCost * h);
     timingLoss(cost, timing.cpuLoad[0], timing.cpuLoad[1]);
     timingAdd(cost);
+  } break;
+
+  case 0x2e: { //Set_Prim_Depth
+    timing.primZ = n15(op >> 16);
+    timingAdd(state);
+  } break;
+
+  case 0x37: { //Set_Fill_Color
+    timing.fillColorT = (u32)op;
+    timingAdd(state);
   } break;
 
   case 0x36: { //Fill_Rectangle

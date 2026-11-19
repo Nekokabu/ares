@@ -89,6 +89,8 @@ struct RDP : Thread, Memory::RCP<RDP> {
   auto timingCpu(u32 kind, f64 clocks, u32 address) -> f64;
   auto timingLoss(f64 cost, f64 data, f64 instruction) -> void;
   auto timingSpan(s32 x, s32 y, u32 pixels, bool rectangle = false) -> f64;
+  auto zShadowTest(s32 x, s32 y, u32 pixels) -> u32;
+  auto zShadowFill(s32 x0, s32 y0, s32 x1, s32 y1) -> void;
   auto timingAdd(f64 cycles, f64 measured = 0.0) -> void;
   auto timingPlacement(s32 row) -> f64;
   auto timingAudio(u32 address) -> void;
@@ -208,6 +210,19 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    spanPenalty = 15.0;     //extra clocks per read-modify-write span of a primitive placed anywhere but right after the previous one (rdp_timing v9: the game lists need 15 on top of the stacked-primitive tables)
     f64    zPassFraction = 0.75;   //share of depth-tested pixels that pass (estimated from overdraw when zPassAuto)
     bool   zPassAuto = true;
+    //The depth test itself, done on a shadow of the depth buffer: whether each pixel of a depth-compared span passes
+    //decides what the span costs (and what a CPU transfer beside it costs). Estimating the pass rate from the frame's
+    //overdraw got Beetle Adventure Racing's lists 3% too dear (its second scene draws in random order, its first scene
+    //nearer to back to front: the same overdraw passes 0.62 and 0.84 of its pixels; rdp_timing v71, all pixels failing,
+    //against the lists as the game drew them). The shadow holds the compressed 14-bit value the RDP stores; it follows
+    //the fill rectangles that clear the depth buffer and starts at the far plane. CPU writes into the depth buffer are
+    //not seen (no game here clears it that way). Not serialized: after a state load it starts far again.
+    bool   zShadow = true;
+    u32    zShadowAddress = ~0u, zShadowWidth = 0;
+    std::vector<u16> zShadowBuffer;
+    f64    spanZ = 0.0, spanDzdx = 0.0, spanDz = 0.0;  //the span's depth at x = 0 and its slope (s15.16), its dz (18-bit units)
+    bool   spanZKnown = false;
+    u32    zModeT = 0, zSourceT = 0, primZ = 0, fillColorT = 0;
     u32    zFailWidth = 16;        //spans up to this many pixels can fail the depth test as a whole; wider spans always pay the passing cost (rdp_timing v24/v28)
     f64    atomicCost = 20.0;      //clocks per primitive with ATOMIC_PRIM set (rdp_timing v24/v25)
     f64    aaSpanCost = 3.5;
@@ -233,6 +248,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
     n1     atomicPrim;             //Set_Other_Modes bits the model needs beyond the cycle type and depth/image read
     n1     antialias;
     u64    frameZPixels;           //depth-tested pixels drawn since the last Sync_Full
+    f64    frameZArea;             //the largest scissor area they were drawn in (the overdraw is taken over that)
     f64    zPassLoss = 1.0;        //share of depth-tested pixels taken to pass for what a CPU transfer costs: 1 / overdraw of the last frame
     f64    frameWork;              //clocks of work queued since the last Sync_Full, as priced (before calibration and the VI's factor)
     f64    lossWork;               //the part of it that timingLoss has counted (spans and loads)
