@@ -125,6 +125,14 @@ auto RDP::timingAdd(f64 cycles, f64 measured) -> void {
 auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
   f64 extra = 0.0, place = 0.0;
   if(kind == CpuRegisterRead) return timing.contendRegister * (1.0 + (viModeFactor() - 1.0) * timing.contendRegisterVi);
+  //an instruction cache line that does not follow the line fetched before it costs what a data cache line costs
+  //(task_timing v30: 13.2 clocks for lines 8 KiB apart, 13.1 for data lines; the lines of rdp_timing's loads followed
+  //each other). In a megabyte the RDP or the VI uses, the two prices were already alike (rdp_timing v58 / v59)
+  if(kind == CpuInstructionFill) {
+    u32 line = address & ~31;
+    if(line != timing.cpuLastInstruction + 32) kind = CpuDataFill, clocks = timing.contendCpu;
+    timing.cpuLastInstruction = line;
+  }
   if(kind < CpuUncachedWrite && address < 0x0080'0000) {
     u32 megabyte = address >> 20;
     if(megabyte == (timing.colorAddress & 0xffffff) >> 20) place = timing.cpuColor[kind];
