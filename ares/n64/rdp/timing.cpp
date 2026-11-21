@@ -54,11 +54,11 @@ auto RDP::timingReset() -> void {
   timing.contentionZ = t.contentionZ;
   timing.contentionPlain = t.contentionPlain;
   timing.spanPenalty = t.spanPenalty;
-  timing.contendCpu = t.contendCpu; timing.contendCpuI = t.contendCpuI; timing.contendCpuW = t.contendCpuW; timing.contendCpuU = t.contendCpuU;
+  timing.contendCpu = t.contendCpu; timing.contendCpuI = t.contendCpuI; timing.contendCpuW = t.contendCpuW; timing.contendCpuU = t.contendCpuU; timing.contendCpuR = t.contendCpuR;
   timing.viFactorAA3 = t.viFactorAA3; timing.viFactorAA2 = t.viFactorAA2; timing.viFactorAA0 = t.viFactorAA0;
   timing.viWidthScale = t.viWidthScale;
   timing.viContendDma = t.viContendDma; timing.viContendDmaAA2 = t.viContendDmaAA2; timing.viContendCpu = t.viContendCpu; timing.viContendCpuAA2 = t.viContendCpuAA2;
-  timing.rspBeside = t.rspBeside; timing.rspBesideVi = t.rspBesideVi; timing.dmaColor = t.dmaColor; timing.dmaDepth = t.dmaDepth; timing.dmaVi = t.dmaVi; timing.dmaViWrite = t.dmaViWrite; timing.dmaViUnit = t.dmaViUnit;
+  timing.contendRegister = t.contendRegister; timing.contendRegisterVi = t.contendRegisterVi; timing.dmaColor = t.dmaColor; timing.dmaDepth = t.dmaDepth; timing.dmaVi = t.dmaVi; timing.dmaViWrite = t.dmaViWrite; timing.dmaViUnit = t.dmaViUnit;
   timing.dmaViGap = t.dmaViGap; timing.dmaViGapWrite = t.dmaViGapWrite; timing.dmaViAA2 = t.dmaViAA2; timing.dmaViUnitAA2 = t.dmaViUnitAA2; timing.dmaViGapAA2 = t.dmaViGapAA2;
   for(u32 n : range(3)) {
     timing.cpuList[n] = t.cpuList[n]; timing.cpuColor[n] = t.cpuColor[n]; timing.cpuDepth[n] = t.cpuDepth[n];
@@ -124,6 +124,7 @@ auto RDP::timingAdd(f64 cycles, f64 measured) -> void {
 //RDP or the VI works (rdp_timing v59). 'address' is the RDRAM address of the transfer, ~0 when it is not known.
 auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
   f64 extra = 0.0, place = 0.0;
+  if(kind == CpuRegisterRead) return timing.contendRegister * (1.0 + (viModeFactor() - 1.0) * timing.contendRegisterVi);
   if(kind < CpuUncachedWrite && address < 0x0080'0000) {
     u32 megabyte = address >> 20;
     if(megabyte == (timing.colorAddress & 0xffffff) >> 20) place = timing.cpuColor[kind];

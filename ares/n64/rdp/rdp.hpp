@@ -85,7 +85,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
   auto viPictureFactor() -> f64;
   auto timingVi(f64 cost) -> f64;
   auto timingLoad(f64 cost) -> f64;
-  enum : u32 { CpuDataFill, CpuInstructionFill, CpuWriteBack, CpuUncachedWrite };
+  enum : u32 { CpuDataFill, CpuInstructionFill, CpuWriteBack, CpuUncachedWrite, CpuUncachedRead, CpuRegisterRead };
   auto timingCpu(u32 kind, f64 clocks, u32 address) -> f64;
   auto timingLoss(f64 cost, f64 data, f64 instruction) -> void;
   auto timingSpan(s32 x, s32 y, u32 pixels, bool rectangle = false) -> f64;
@@ -160,7 +160,10 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //loops, with or without reading a DP or SP register, beside the RDP working through a finished list): 0.74 to 0.90%
     //of the time both run with the VI off, 1.26 to 1.59% in the 320x240 AA mode of BAR (VI factor 1.117); other VI
     //modes are scaled with the VI factor's excess (not measured)
-    f64    rspBeside = 0.0082, rspBesideVi = 6.4;
+    //a CPU read of an SP, DP, VI, AI or PI register while the RDP works (task_timing v29: 0.61 to 0.68 clocks in the
+    //320x240 mode, none for an MI register). task_timing v23 had measured this as a loss "while the RSP runs": its
+    //loop read SP_STATUS all the time. With the VI: x (1 + (VI factor - 1) x contendRegisterVi)
+    f64    contendRegister = 0.375, contendRegisterVi = 6.4;
     f64    dmaColor = 4.7, dmaDepth = 4.3;
     f64    dmaVi = 3.0, dmaViWrite = 1.9, dmaViUnit = 0.063, dmaViGap = 3.0, dmaViGapWrite = 1.9;
     f64    dmaViAA2 = 1.5, dmaViUnitAA2 = 0.023, dmaViGapAA2 = 1.1;
@@ -178,6 +181,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    contendCpuI = 6.1;      //a CPU instruction cache line fill (32 bytes): 5.0 to 6.8
     f64    contendCpuW = 5.0;      //a CPU data cache write-back (16 bytes)
     f64    contendCpuU = 2.6;      //an uncached CPU write
+    f64    contendCpuR = 5.9;      //an uncached CPU read of an RDRAM word (task_timing v29: 6.9 to 7.9 clocks beside a task in the 320x240 mode)
     //added by where the transfer is, for a data fill / an instruction fill / a write-back: the megabyte of the command
     //list (+0.3 to 0.9), of the colour buffer (data +2.3 to 2.7, instruction +4.3 to 7.0, a random store +2.9 to 6.2),
     //of the depth buffer of a list that uses depth (+1.3 / 1.7, +3.1 / 3.7, a store +2.9 / 4.4); and, in clocks of that

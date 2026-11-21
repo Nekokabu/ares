@@ -94,7 +94,7 @@ struct CPU : Thread {
   auto postWrite(u32 paddr) -> void;
   auto postWriteBack() -> void;
   //an uncached RDRAM read stalls the pipeline for 32 cycles in all (cpu_timing v14; nemu64-test agrees)
-  enum : u32 { UncachedReadCycles = 31 };
+  enum : u32 { UncachedReadCycles = 31, UncachedReadStall = 2 };  //the stall: while the RDP draws (task_timing v29)
   //FPU costs measured with cpu_timing v11/v14/v18. With ordinary operands add/sub (single and
   //double) issue in 3 cycles, mul.s in 5, mul.d in 8, div.s and sqrt.s in 29, div.d and sqrt.d in
   //58, conversions in 5, compares in 1; a dependent instruction waits one more cycle (v18). The

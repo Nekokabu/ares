@@ -2,10 +2,11 @@ template<typename T>
 struct RCP {  //A device which is part of RCP
   const u32 DefaultReadCycles = 22;  //an RCP register read stalls the CPU for 23 cycles in all (cpu_timing v14; MI: 11)
   const u32 DefaultWriteCycles = 0;  //not implemented until we implement the CPU write queue
+  u32 readCycles = 0;  //a device whose registers answer faster sets this (MI)
 
   template<u32 Size>
   auto read(u32 address, Thread& thread) -> u64 {
-    thread.step(DefaultReadCycles * 2);
+    thread.step((readCycles ? readCycles : DefaultReadCycles) * 2);
     if constexpr(Size == Byte) {
       auto data = ((T*)this)->readWord(address, thread);
       switch(address & 3) {
