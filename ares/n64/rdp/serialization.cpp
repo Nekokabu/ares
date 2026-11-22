@@ -32,6 +32,7 @@ auto RDP::serialize(serializer& s) -> void {
   s(timing.scissorY0);
   s(timing.scissorX1);
   s(timing.scissorY1);
+  for(auto& q : timing.scissorQuarter) s(q);
   s(timing.mode);
   s(timing.memoryBound);
   s(timing.pipeCycles);

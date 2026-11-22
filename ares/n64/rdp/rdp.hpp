@@ -276,6 +276,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
     n10    textureWidth;
     n26    textureAddress;
     s32    scissorX0, scissorY0, scissorX1, scissorY1;
+    s32    scissorQuarter[4];      //the same as written, in quarter pixels: XH, YH, XL, YL
     u32    mode;                   //rdp_tm_mode derived from the state above
     bool   memoryBound;            //'mode' reads the color or depth buffer for every pixel
     f64    pipeCycles;             //pixel-pipeline floor per pixel for 'mode'

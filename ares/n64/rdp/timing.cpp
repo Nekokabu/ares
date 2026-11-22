@@ -567,6 +567,46 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
     else { timing.spanDzdx = dzdx; timing.spanDz = (fabs(dzdx) + fabs(dzdy)) / 8192.0 + 1.0; }
   } else timing.spanZKnown = timing.zSourceT && (timing.zCompare || timing.zUpdate);
   if(!zbuffer && timing.spanZKnown) { timing.spanZ = (f64)timing.primZ * 65536.0; timing.spanDzdx = 0.0; timing.spanDz = 1.0; }
+  {
+    //a row that is walked all the way round. The RDP walks a row from where the major edge (XH) stands on the row's
+    //reference sub-scanline towards the far end of the span, counting the pixels in 12 bits. A row is drawn when one of
+    //its four sub-scanlines is valid and the four do not all lie beyond the same side of the scissor - and that is tested
+    //with the edges as they are on all four, the sub-scanlines above YH and below YL included, where the edges have
+    //crossed. So the tip of a sliver just outside the scissor can be a drawn row whose span, clamped to the scissor, ends
+    //on the scissor's edge behind the start of the walk: the counter goes round, 4096 pixels at the pipeline rate (2
+    //clocks each in 2-cycle mode) with nothing drawn. Timed one by one on the console, 9 rows of 1634 triangles of Beetle
+    //Adventure Racing's intro took 8106 to 8289 clocks more than the triangle's few pixels; this test finds those nine
+    //and no other (task_timing v47 / v48). A frame of the intro has 0 to 4 of them: up to 2.6% of its list.
+    //The edge walk is the one of parallel-rdp's span_setup.comp (ares/n64/vulkan/parallel-rdp, MIT licence).
+    auto sx = [](s64 v, u32 bits) -> s32 { v &= (1ll << bits) - 1; if(v >> (bits - 1)) v -= 1ll << bits; return (s32)v; };
+    bool flip = ops[0] >> 55 & 1;
+    s64 XL = sx(ops[1] >> 32, 28) >> 1, DXL = sx((u32)ops[1] >> 2, 28) >> 1;
+    s64 XH = sx(ops[2] >> 32, 28) >> 1, DXH = sx((u32)ops[2] >> 2, 28) >> 1;
+    s64 XM = sx(ops[3] >> 32, 28) >> 1, DXM = sx((u32)ops[3] >> 2, 28) >> 1;
+    bool offset = flip == (bool)(ops[2] >> 31 & 1);  //the reference sub-scanline is the row's last instead of its first
+    s32 lo = timing.scissorQuarter[0] << 1, hi = timing.scissorQuarter[2] << 1;  //in eighths of a pixel
+    s32 ylo = yh > timing.scissorQuarter[1] ? yh : timing.scissorQuarter[1], yhi = yl < timing.scissorQuarter[3] ? yl : timing.scissorQuarter[3];
+    s32 yBase = yh & ~3;
+    auto snap = [&](s64 x) -> s32 { s32 v = sx(x, 27); return v >> 12 | ((v & 0xfff) != 0); };
+    u32 round = 0;
+    for(s32 y = ylo >> 2; y <= (yhi - 1) >> 2 && yhi > ylo && y - (ylo >> 2) < 1024; y++) {
+      s32 left = 0xffff, right = 0; bool any = false, over = true, under = true;
+      for(s32 ys = y * 4; ys < y * 4 + 4; ys++) {
+        s32 major = snap(XH + (ys - yBase) * DXH);
+        s32 minor = snap(ys < ym ? XM + (ys - yBase) * DXM : XL + (ys - ym) * DXL);
+        s32 l = flip ? major : minor, r = flip ? minor : major;
+        over &= (l < r ? l : r) >= hi; under &= (l > r ? l : r) < lo;
+        if(ys < ylo || ys >= yhi || (l >> 1) > (r >> 1)) continue;  //outside the triangle in Y, or the edges have crossed
+        l = l < lo ? lo : l > hi ? hi : l; r = r < lo ? lo : r > hi ? hi : r;
+        if(l < left) left = l; if(r > right) right = r; any = true;
+      }
+      if(!any || over || under) continue;
+      s32 start = (s32)(u32)(XH + (s64)(y - (yh >> 2)) * (DXH << 2) + (offset ? 3 * DXH : 0)) >> 15;
+      s32 length = flip ? (right >> 3) - start : start - (left >> 3);
+      if(length < 0) round += length & 0xfff;
+    }
+    if(round) cycles += (timing.cycleType == 0 ? 1.0 : timing.cycleType == 1 ? 2.0 : 0.5) * round;
+  }
   u32 widest = 0, spans = 0;
   for(s32 row = rowStart; row < rowEnd; row++) {
     f64 yc = row + 0.5;
@@ -805,6 +845,7 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
     timing.scissorY0 = (s32)n12(op >> 32) >> 2;
     timing.scissorX1 = ((s32)n12(op >> 12) + 3) >> 2;
     timing.scissorY1 = ((s32)n12(op >>  0) + 3) >> 2;
+    timing.scissorQuarter[0] = n12(op >> 44); timing.scissorQuarter[1] = n12(op >> 32); timing.scissorQuarter[2] = n12(op >> 12); timing.scissorQuarter[3] = n12(op >> 0);
     timingAdd(state);
   } break;
 
