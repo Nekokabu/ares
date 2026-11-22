@@ -125,14 +125,31 @@ auto RDP::timingAdd(f64 cycles, f64 measured) -> void {
 auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
   f64 extra = 0.0, place = 0.0;
   if(kind == CpuRegisterRead) return timing.contendRegister * (1.0 + (viModeFactor() - 1.0) * timing.contendRegisterVi);
-  //an instruction cache line that does not follow the line fetched before it costs what a data cache line costs
-  //(task_timing v30: 13.2 clocks for lines 8 KiB apart, 13.1 for data lines; the lines of rdp_timing's loads followed
-  //each other). In a megabyte the RDP or the VI uses, the two prices were already alike (rdp_timing v58 / v59)
-  if(kind == CpuInstructionFill) {
-    u32 line = address & ~31;
-    if(line != timing.cpuLastInstruction + 32) kind = CpuDataFill, clocks = timing.contendCpu;
-    timing.cpuLastInstruction = line;
+  f64 scale = contendScale(ContendCpu);
+  //beside a running RSP task a cache line transfer costs a little more than beside the RDP alone (task_timing v30 to v35)
+  f64 task = kind <= CpuWriteBack && !rsp.status.halted ? timing.cpuTask : 0.0;
+  //A cache line fill in the 2 KiB row of RDRAM the CPU used last in that megabyte is cheap, one in another row dear
+  //(task_timing v31: lines up to 256 bytes apart 8.2 to 9.3 clocks, 2 KiB or more apart 12.6 to 14.1, in between in
+  //proportion to the rows crossed; v32: the same with up to 1000 CPU cycles between the fills; v34 / v35: the same in
+  //the megabyte of the game's code, FIFO and display list. A fill elsewhere in the megabyte makes the next one dear,
+  //one in another megabyte does not).
+  //The cheap fill costs what rdp_timing's straight-line instruction load cost (the instruction table; a 16-byte data
+  //line a little less), the dear one a fixed amount more (v33: 4.4 to 4.5 clocks with the VI off, 5.1 to 5.7 with it).
+  //In a megabyte the RDP or the VI uses, the place terms of the instruction load (same row) or of the data load apply.
+  if(kind <= CpuInstructionFill && address < 0x0080'0000) {
+    u32 megabyte = address >> 20, row = address >> 11;
+    bool same = timing.cpuRow[megabyte] == row;
+    timing.cpuRow[megabyte] = row;
+    f64 lineSize = kind == CpuInstructionFill ? 0.0 : -timing.cpuLineSize;
+    f64 otherRow = same ? 0.0 : timing.cpuOtherRow * (1.0 + (scale - 1.0) * timing.cpuOtherRowVi);
+    u32 placeKind = same ? CpuInstructionFill : CpuDataFill;
+    if(megabyte == (timing.colorAddress & 0xffffff) >> 20) place = timing.cpuColor[placeKind];
+    else if((timing.depthSeen || timing.depthLast) && megabyte == (timing.depthAddress & 0xffffff) >> 20) place = timing.cpuDepth[placeKind];
+    else if(!command.source && megabyte == (u32)command.current >> 20) place = timing.cpuList[placeKind];
+    if(vi.picture() && megabyte == ((u32)vi.io.dramAddress & 0xffffff) >> 20) extra = (vi.io.antialias < 2 ? timing.cpuVi[placeKind] : timing.cpuViAA2[placeKind]) * timing.viPicture;
+    return (timing.cpuLossInstruction + lineSize + place + task) * scale + otherRow + extra;
   }
+  if(address < 0x0080'0000) timing.cpuRow[address >> 20] = address >> 11;  //a write-back or an uncached read uses its row too
   if(kind < CpuUncachedWrite && address < 0x0080'0000) {
     u32 megabyte = address >> 20;
     if(megabyte == (timing.colorAddress & 0xffffff) >> 20) place = timing.cpuColor[kind];
@@ -143,7 +160,7 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
   //what the RDP did in the last finished frame decides what a transfer in an unused megabyte costs it (timingLoss)
   if(kind == CpuInstructionFill) clocks = timing.cpuLossInstruction;
   else clocks = clocks * timing.cpuLossData / timing.contendCpu;
-  return (clocks + place) * contendScale(ContendCpu) + extra;
+  return (clocks + place + task) * scale + extra;
 }
 
 //'cost' clocks of work during which a CPU data / instruction cache line fill costs the RDP 'data' / 'instruction'

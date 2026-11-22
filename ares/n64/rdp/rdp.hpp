@@ -181,16 +181,19 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    contendCpuI = 6.1;      //a CPU instruction cache line fill (32 bytes): 5.0 to 6.8
     f64    contendCpuW = 5.0;      //a CPU data cache write-back (16 bytes)
     f64    contendCpuU = 2.6;      //an uncached CPU write
-    u32    cpuLastInstruction = ~0u;  //the instruction cache line the CPU fetched last beside a working RDP
+    u32    cpuRow[8] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};  //the row (address >> 11) the CPU used last in each megabyte, beside a working RDP
+    f64    cpuLineSize = 0.3;      //a 16-byte data line costs that much less than a 32-byte instruction line
+    f64    cpuOtherRow = 4.5, cpuOtherRowVi = 0.6;  //a fill in another row: + 4.5 clocks x (1 + (scale of the CPU transfers - 1) x 0.6) (task_timing v33)
+    f64    cpuTask = 0.6;          //a cache line transfer while the RSP runs: + 0.6 clocks (x the scale) (task_timing v30 to v35: beside the task against beside the RDP alone)
     f64    contendCpuR = 5.9;      //an uncached CPU read of an RDRAM word (task_timing v29: 6.9 to 7.9 clocks beside a task in the 320x240 mode)
     //added by where the transfer is, for a data fill / an instruction fill / a write-back: the megabyte of the command
     //list (+0.3 to 0.9), of the colour buffer (data +2.3 to 2.7, instruction +4.3 to 7.0, a random store +2.9 to 6.2),
     //of the depth buffer of a list that uses depth (+1.3 / 1.7, +3.1 / 3.7, a store +2.9 / 4.4); and, in clocks of that
     //VI mode, the megabyte the VI shows (AA 0/1: +0.7, +1.8, a store +0.9; the MGC demo's AA 2: +0.4, +0.85, +0.6)
     f64    cpuList[3]  = {0.45, 0.5, 0.0};
-    f64    cpuColor[3] = {2.4, 5.8, 1.9};
+    f64    cpuColor[3] = {2.4, 4.8, 1.9};  //[1]: fills in the row used last (task_timing v35; 5.8 from rdp_timing v58)
     f64    cpuDepth[3] = {1.5, 3.4, 2.15};
-    f64    cpuVi[3]    = {0.72, 1.8, 0.2}, cpuViAA2[3] = {0.38, 0.85, 0.2};
+    f64    cpuVi[3]    = {0.72, 2.6, 0.2}, cpuViAA2[3] = {0.38, 0.85, 0.2};  //[1]: 2.6 = task_timing v35 (1.8 from rdp_timing v59)
     //what a cache line fill costs the RDP also depends on what the RDP is doing meanwhile (rdp_timing v60 to v73: the
     //CPU's fills beside 78 game lists and variants of them, and beside lists of one kind of work each, VI off, in a
     //megabyte the list does not use; from v72 on read from DPC_PIPEBUSY, which stops when the RDP does, where DPC_CLOCK
