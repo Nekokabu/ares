@@ -1,6 +1,7 @@
-auto RSP::dmaQueue(u32 clocks, Thread& thread) -> void {
+auto RSP::dmaQueue(u32 clocks, Thread& thread, u32 head) -> void {
   if(rdp.timing.enable && vi.picture()) clocks = (u32)(clocks * (1.0 + ((vi.io.antialias < 2 ? DmaViFactor : DmaViFactorAA3) - 1.0) * rdp.timing.viPicture));  //only while the VI reads the picture
   dma.clock = (Thread::clock - thread.clock) - clocks;
+  dma.data = dma.clock + head;
 }
 
 auto RSP::dmaStep(u32 clocks) -> void {
@@ -42,13 +43,18 @@ auto RSP::dmaContention(bool start) -> f64 {
   return clocks * rdp.contendScale(RDP::ContendDma) + extra * t.viPicture;
 }
 
-auto RSP::dmaTransferStart(Thread& thread) -> void {
+auto RSP::dmaTransferStart(Thread& thread, bool chained) -> void {
   if(dma.busy.any()) return;
   if(dma.full.any()) {
     dma.current = dma.pending;
     dma.busy    = dma.full;
     dma.full    = {0,0};
-    dmaQueue(dmaClocks(dma.current.length) + (dma.busy.read ? DmaClocksPerTransfer : DmaClocksPerWrite), thread);
+    u32 clocks = dmaClocks(dma.current.length, dma.busy.read), head = 0;
+    if(!chained) head += dma.busy.read ? DmaClocksRead : DmaClocksWrite;
+    u32 megabyte = (u32)dma.current.dramAddress >> 20 & 7, row = (u32)dma.current.dramAddress >> 11;
+    if(dma.row[megabyte] != row) head += DmaClocksRow;
+    dma.row[megabyte] = ((u32)dma.current.dramAddress + (u32)dma.current.length) >> 11;
+    dmaQueue(clocks + head, thread, head);
     rdp.timingDelay(dmaContention(true));  //the RDP loses the bus meanwhile
   }
 }
@@ -96,12 +102,12 @@ auto RSP::dmaTransferStep() -> void {
   if(dma.current.count) {
     dma.current.count -= 1;
     dma.current.dramAddress += dma.current.skip;
-    dmaQueue(dmaClocks(dma.current.length), *this);
+    dmaQueue(dmaClocks(dma.current.length, dma.busy.read), *this);
     rdp.timingDelay(dmaContention(false));
   } else {
     dma.busy = {0,0};
     dma.idle = 0;
     dma.current.length = 0xFF8;
-    dmaTransferStart(*this);
+    dmaTransferStart(*this, true);  //the transfer that was waiting starts at once
   }
 }

@@ -50,6 +50,7 @@ auto RSP::instruction() -> void {
   if(Accuracy::RSP::Recompiler && recompiler.enabled) {
     auto block = recompiler.block(ipu.pc);
     block->execute(*this);
+    if(block->dmaClocks && dmaData()) step(block->dmaClocks);
   } else {
     pipeline.dblIssueCount = 0;
     u32 instruction = imem.read<Word>(ipu.pc);
@@ -81,6 +82,7 @@ auto RSP::instruction() -> void {
   //this handles all stepping for the interpreter
   //with the recompiler, it only steps for taken branch stalls
   step(pipeline.clocks);
+  if(pipeline.dmaClocks && dmaData()) step(pipeline.dmaClocks);
   profile.cycles += pipeline.clocks;
   pipeline.clocksTotal += pipeline.clocks;
 }

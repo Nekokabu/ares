@@ -9,6 +9,7 @@ auto RSP::serialize(serializer& s) -> void {
   s(pipeline.singleIssue);
   for(auto& p : pipeline.previous) {
     s(p.load);
+    s(p.memory);
     s(p.rWrite);
     s(p.vWrite);
   }
@@ -25,6 +26,8 @@ auto RSP::serialize(serializer& s) -> void {
   s(dma.full.write);
   s(dma.clock);
   s(dma.idle);
+  for(auto& row : dma.row) s(row);
+  s(dma.data);
 
   s(status.semaphore);
   s(status.halted);

@@ -434,6 +434,7 @@ auto RSP::Recompiler::emit(u12 address, bool callInstructionPrologue) -> Block* 
 
   u12 start = address;
   bool delaySlot = 0;
+  u32 dmaClocks = 0;
   while(true) {
     u32 instruction = self.imem.read<Word>(address);
     if(instructionMayCallf(instruction)) {
@@ -476,6 +477,7 @@ auto RSP::Recompiler::emit(u12 address, bool callInstructionPrologue) -> Block* 
     }
 
     pipeline.end();
+    dmaClocks += pipeline.dmaClocks;
     bool terminal = delaySlot || endBlock || u12(address + 4) == start;
     bool commit = callInstructionPrologue || branched || terminal;
     emitInstructionEpilogue(pipeline.clocks, 1, delaySlot, commit, branched, u32(u12(address + 4)), checkHalted);
@@ -501,10 +503,12 @@ auto RSP::Recompiler::emit(u12 address, bool callInstructionPrologue) -> Block* 
 
   //reset clocks to zero every time block is executed
   pipeline.clocks = 0;
+  pipeline.dmaClocks = 0;
 
   memory::jitprotect(false);
   block->code = endFunction();
   block->size = address - start;
+  block->dmaClocks = dmaClocks;
   block->pipeline = pipeline;
 
 //print(hex(PC, 8L), " ", instructions, " ", size(), "\n");
