@@ -138,9 +138,8 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
   //line a little less), the dear one a fixed amount more (v33: 4.4 to 4.5 clocks with the VI off, 5.1 to 5.7 with it).
   //In a megabyte the RDP or the VI uses, the place terms of the instruction load (same row) or of the data load apply.
   if(kind <= CpuInstructionFill && address < 0x0080'0000) {
-    u32 megabyte = address >> 20, row = address >> 11;
-    bool same = timing.cpuRow[megabyte] == row;
-    timing.cpuRow[megabyte] = row;
+    u32 megabyte = address >> 20;
+    bool same = cpu.busSame;  //CPU::busRowUse()
     f64 lineSize = kind == CpuInstructionFill ? 0.0 : -timing.cpuLineSize;
     f64 otherRow = same ? 0.0 : timing.cpuOtherRow * (1.0 + (scale - 1.0) * timing.cpuOtherRowVi);
     u32 placeKind = same ? CpuInstructionFill : CpuDataFill;
@@ -150,7 +149,6 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
     if(vi.picture() && megabyte == ((u32)vi.io.dramAddress & 0xffffff) >> 20) extra = (vi.io.antialias < 2 ? timing.cpuVi[placeKind] : timing.cpuViAA2[placeKind]) * timing.viPicture;
     return (timing.cpuLossInstruction + lineSize + place + task) * scale + otherRow + extra;
   }
-  if(address < 0x0080'0000) timing.cpuRow[address >> 20] = address >> 11;  //a write-back or an uncached read uses its row too
   if(kind < CpuUncachedWrite && address < 0x0080'0000) {
     u32 megabyte = address >> 20;
     if(megabyte == (timing.colorAddress & 0xffffff) >> 20) place = timing.cpuColor[kind];

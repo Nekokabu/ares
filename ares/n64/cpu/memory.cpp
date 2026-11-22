@@ -172,6 +172,7 @@ auto CPU::read(PhysAccess access) -> maybe<u64> {
   if(access.cache) return dcache.read<Size>(access.vaddr, paddr);
   busWait();  //a read waits for the writes posted before it (v14/v18)
   //RDRAM: the RCP devices charge their own cost. While the RDP works the read takes longer and holds it up (task_timing v29)
+  if(paddr < 0x03f0'0000) { busRowUse(paddr); viStallCycles = ViStallUncached; }
   if(paddr < 0x03f0'0000) step((UncachedReadCycles + rdpBusyStall(UncachedReadStall, rdp.timing.contendCpuR, RDP::CpuUncachedRead, paddr)) * 2);
   //a read of an SP, DP, VI, AI or PI register holds the RDP up for a moment; one of an MI register does not (task_timing v29)
   if(paddr >= 0x0404'0000 && paddr < 0x0470'0000 && (paddr < 0x0430'0000 || paddr >= 0x0440'0000) && rdp.timing.enable && rdp.timing.pending && !rdp.command.freeze)

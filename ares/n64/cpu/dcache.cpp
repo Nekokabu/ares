@@ -5,7 +5,9 @@ auto CPU::DataCache::Line::hit(u32 paddr) const -> bool {
 
 auto CPU::DataCache::Line::fill(u32 paddr) -> void {
   cpu.busWaitFill();
-  cpu.step((CPU::DCacheFillCycles + cpu.rdpBusyStall(CPU::DCacheFillStall, rdp.timing.contendCpu, RDP::CpuDataFill, paddr)) * 2);
+  cpu.fillSame = cpu.busRowUse(paddr);
+  cpu.viStallCycles = CPU::ViStallFill[cpu.fillSame];
+  cpu.step(CPU::DCacheFillClocks[cpu.fillSame] + cpu.rdpBusyStall(CPU::DCacheFillStall, rdp.timing.contendCpu, RDP::CpuDataFill, paddr) * 2);
   //the line evicted by this fill is written from the write buffer after the fill; the bus stays busy
   if(cpu.wbPending) cpu.postWriteBack();
   const u32 tag = paddr & ~0x0000'0fffu;
@@ -90,6 +92,7 @@ auto CPU::DataCache::write(u64 vaddr, u32 paddr, u64 data) -> void {
       self.profile.dcacheWritebacks++;
     }
     line.fill(paddr);
+    cpu.step(CPU::StoreMissClocks[cpu.fillSame]);  //the store itself after the fill (cpu_timing v19)
     self.profile.dcacheMisses++;
   } else {
     self.profile.dcacheHits++;

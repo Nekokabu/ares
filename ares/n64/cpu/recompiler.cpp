@@ -877,7 +877,6 @@ auto CPU::Recompiler::emit(u64 vaddr, u32 address, u64 stateKey) -> Block* {
           add64(ProfileIcacheMissesMem, ProfileIcacheMissesMem, imm(1));
           if(!sdram) add64(mem0(RdramRbusIcacheReadsAddr), mem0(RdramRbusIcacheReadsAddr), imm(ICache));
         }
-        emitCpuStep(96);
         callf(&CPU::icacheStall);
         mov32(IcacheTagKeyMem(lineIndex), imm(tagKey));
         mov64(reg(1), mem0(ramDataField));

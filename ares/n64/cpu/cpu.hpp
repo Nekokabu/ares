@@ -62,10 +62,31 @@ struct CPU : Thread {
   auto rdpBusyStall(u32 cycles, f64 rdpClocks, u32 kind, u32 address = ~0u) -> u32;  //kind: RDP::CpuDataFill ...; address: RDRAM address, ~0 = unknown
   auto icacheStall() -> void;
   auto icacheBusyStall(u32 paddr) -> u32;
-  enum : u32 { ICacheFillStall = 6, DCacheFillStall = 5, DCacheWriteBackStall = 11 };
-  enum : u32 { ICacheFillCycles = 48, DCacheFillCycles = 40, DCacheWriteBackCycles = 25 };  //cpu_timing v14: fill 41 incl. the load, write-back 25
-  enum : u32 { ViStallFill = 6, ViStallIFill = 6, ViStallWriteBack = 2 };
-  u32 viStallCycles = ViStallFill;  //the VI part of the stall for the transfer in progress
+  enum : u32 { ICacheFillStall = 6, DCacheFillStall = 4, DCacheWriteBackStall = 11 };
+  //What a line transfer takes with the RCP idle depends on the 2 KiB row of RDRAM it falls in (cpu_timing v19, 256
+  //transfers timed with the COP0 count, VI off): in the row the CPU used last in that megabyte a data line fills in
+  //34.1 cycles and an instruction line in 43.6, in another row in 41.5 and 51.1 (lines 16 to 256 bytes apart the low
+  //value, 2 KiB or more apart the high one, 512 and 1024 in proportion to the rows crossed; megabytes 4 and 5 in turn
+  //each keep their row, two places in one megabyte in turn do not). A store miss takes 4.4 / 3.2 cycles more than a
+  //load miss. The write-back of the line a fill evicted holds the bus so that the next fill starts 17.9 cycles after
+  //the fill before it ended when the line written is in its megabyte's last row, 28.6 when it is not; with 48 cycles
+  //to the next miss the eviction costs 3. The values are clocks (half cycles): [0] another row, [1] the same row.
+  static constexpr u32 ICacheFillClocks[2] = {102, 87}, DCacheFillClocks[2] = {83, 68};
+  static constexpr u32 DCacheWriteBackClocks[2] = {41, 20}, StoreMissClocks[2] = {6, 9};
+  //the VI in the picture (cpu_timing v19, the games' mode): a data fill 4.1 to 4.8 cycles longer when the misses are
+  //apart or alternate between two places (6.8 / 5.7 in a single unbroken run), an instruction fill 3.9 / 6.5
+  static constexpr f64 ViStallFill[2] = {3.9, 3.7}, ViStallIFill[2] = {5.6, 3.36};
+  enum : u32 { ViStallWriteBack = 2, ViStallUncached = 6 };
+  f64  viStallCycles = 0.0;  //the VI part of the stall for the transfer in progress
+  u32  busRow[8] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};  //the row (address >> 11) the CPU used last in each megabyte
+  bool busSame = true;       //the transfer in progress is in that row
+  bool fillSame = true;      //the last data fill was
+  auto busRowUse(u32 paddr) -> bool {
+    if(paddr >= 0x0080'0000) return busSame = true;
+    u32 megabyte = paddr >> 20, row = paddr >> 11;
+    busSame = busRow[megabyte] == row; busRow[megabyte] = row;
+    return busSame;
+  }
   f64 viStallCarry = 0.0;           //its fraction of a cycle carried to the next transfer
   //The write buffer (cpu_timing v14/v18). Stores that leave the CPU (uncached RDRAM, RCP registers,
   //dirty cache lines) are posted to a 4-entry buffer and drained in order: an uncached RDRAM word
@@ -74,9 +95,9 @@ struct CPU : Thread {
   //uncached read needs the bus (they wait for everything posted before them; a fill that follows a
   //write also pays the 9-cycle turnaround of the RDRAM bus), and when a store follows a dirty-line
   //write-back that has not left yet. A dirty line is filled first and written back afterwards; the
-  //CPU pays 'WriteBufferCycles' for that (v14: a dirty miss costs 66 cycles against 41 for a clean
-  //one when the next fill follows at once, 6 more than a clean one when it comes 32 cycles later).
-  enum : u32 { WriteBufferCycles = 6, WriteBufferEntries = 4 };
+  //CPU pays 'WriteBufferCycles' for that (cpu_timing v19: 3 more than a clean store miss when the
+  //next miss comes 48 cycles later).
+  enum : u32 { WriteBufferCycles = 3, WriteBufferEntries = 4 };
   enum : u32 { UncachedWriteCycles = 16, RcpWriteCycles = 10, MiWriteCycles = 2, BusTurnaroundCycles = 9 };
   enum : u32 { UncachedWriteStall = 15 };  //while the RDP draws (rdp_timing v17: 33 cycles per uncached write)
   s64 clockEpoch = 0;          //Thread::clock is reset at every synchronize(); epoch + clock is monotonic
@@ -104,10 +125,10 @@ struct CPU : Thread {
   //are not charged by the interpreter.
   auto fpuCycles(u32 issue) const -> u32 { return (issue - 1) * 2; }
   auto fpuLatency(u32 instruction) const -> u32;
-  //pipeline hazards measured with cpu_timing v11/v14: a load followed by an instruction that uses
-  //its result costs 1 more cycle, a store followed by another memory instruction 1 more, mfc0 of
-  //Count and mtc0 1 more; a likely branch that is not taken still spends the cycle of the
-  //nullified delay slot
+  //pipeline hazards measured with cpu_timing v11/v14/v19: a load or an mfc0 followed by an
+  //instruction that uses its result costs 1 more cycle, a store followed by another memory
+  //instruction 1 more, mtc0 1 more; a likely branch that is not taken still spends the cycle of
+  //the nullified delay slot
   auto hazardCycles(u32 instruction, u32 next) -> u32;
 
   auto power(bool reset) -> void;
@@ -263,7 +284,8 @@ struct CPU : Thread {
 
       auto fill(u32 paddr, CPU& cpu) -> void {
         cpu.busWaitFill();
-        cpu.step((ICacheFillCycles + cpu.icacheBusyStall(paddr)) * 2);
+        cpu.busRowUse(paddr);
+        cpu.step(ICacheFillClocks[cpu.busSame] + cpu.icacheBusyStall(paddr) * 2);
         const u32 tag = paddr & ~0x0000'0fffu;
         tagKey = tag;
         setValid(true);

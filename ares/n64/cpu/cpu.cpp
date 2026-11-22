@@ -85,7 +85,7 @@ auto CPU::synchronize() -> void {
   auto counted = countClock;
   clockEpoch += clocks;
   Thread::clock = 0;
-  countClock = 0;
+  countClock = -((clocks - counted) & 1);  //half a cycle left over is counted with the next step (line fills take half cycles)
   jitClockTarget = 0;
 
    vi.clock -= clocks;
@@ -235,12 +235,12 @@ auto CPU::hazardCycles(u32 instruction, u32 next) -> u32 {
   auto isLoad = [](u32 o) { return (o >= 0x20 && o <= 0x27) || o == 0x37 || o == 0x1a || o == 0x1b || o == 0x30 || o == 0x34 || o == 0x31 || o == 0x35; };
   auto isStore = [](u32 o) { return (o >= 0x28 && o <= 0x2f) || o == 0x38 || o == 0x3c || o == 0x39 || o == 0x3d; };
   u32 cycles = 0;
-  if(op == 0x10 && (instruction >> 21 & 31) <= 1 && (instruction >> 11 & 31) == 9) cycles += 1;  //MFC0 Count costs 2 (Status: 1)
+  bool mfc0 = op == 0x10 && (instruction >> 21 & 31) <= 1;  //MFC0/DMFC0: as a load (cpu_timing v19: Count, Status, Cause alike)
   if(op == 0x10 && ((instruction >> 21 & 31) == 4 || (instruction >> 21 & 31) == 5)) cycles += 1;  //MTC0/DMTC0 cost 2
   if(!next) return cycles;
   auto nop = next >> 26;
   if(isStore(op) && (isLoad(nop) || isStore(nop) || nop == 0x2f)) return cycles + 1;  //the store occupies the data cache for one more cycle
-  if(!isLoad(op)) return cycles;
+  if(!isLoad(op) && !mfc0) return cycles;
   if(op == 0x31 || op == 0x35) return cycles;  //LWC1/LDC1: handled by the FPU scoreboard
   u32 rt = instruction >> 16 & 31;
   if(rt == 0) return cycles;
@@ -258,10 +258,8 @@ auto CPU::hazardCycles(u32 instruction, u32 next) -> u32 {
 }
 
 auto CPU::icacheBusyStall(u32 paddr) -> u32 {
-  viStallCycles = ViStallIFill;
-  u32 r = rdpBusyStall(ICacheFillStall, rdp.timing.contendCpuI, RDP::CpuInstructionFill, paddr);
-  viStallCycles = ViStallFill;
-  return r;
+  viStallCycles = ViStallIFill[busSame];
+  return rdpBusyStall(ICacheFillStall, rdp.timing.contendCpuI, RDP::CpuInstructionFill, paddr);
 }
 
 //a dirty line leaves the write buffer: the bus is busy for the 16-byte write (the CPU itself paid
@@ -270,8 +268,8 @@ auto CPU::postWriteBack() -> void {
   wbPending = false;
   viStallCycles = ViStallWriteBack;
   s64 now = busNow();
-  busFreeAt = (busFreeAt > now ? busFreeAt : now) + (DCacheWriteBackCycles + rdpBusyStall(DCacheWriteBackStall, rdp.timing.contendCpuW, RDP::CpuWriteBack, wbAddress)) * 2;
-  viStallCycles = ViStallFill;
+  bool same = busRowUse(wbAddress);
+  busFreeAt = (busFreeAt > now ? busFreeAt : now) + DCacheWriteBackClocks[same] + rdpBusyStall(DCacheWriteBackStall, rdp.timing.contendCpuW, RDP::CpuWriteBack, wbAddress) * 2;
 }
 
 //an uncached RDRAM or RCP register store enters the write buffer (cpu_timing v18)
@@ -284,6 +282,7 @@ auto CPU::postWrite(u32 paddr) -> void {
     wbHead = wbHead + 1 & 3; wbCount--;
   }
   u32 cycles;
+  if(paddr < 0x03f0'0000) { busRowUse(paddr); viStallCycles = ViStallUncached; }
   if(paddr < 0x03f0'0000) cycles = UncachedWriteCycles + rdpBusyStall(UncachedWriteStall, rdp.timing.contendCpuU, RDP::CpuUncachedWrite);
   else if((paddr & 0xfff0'0000) == 0x0430'0000) cycles = MiWriteCycles;
   else cycles = RcpWriteCycles;
@@ -299,7 +298,8 @@ auto CPU::icacheStall() -> void {
   //the fill is at the program counter; a mapped address (not kseg0 / kseg1) is taken as unknown
   u32 pc = (u32)ipu.pc;
   u32 address = pc >= 0x8000'0000 && pc < 0xc000'0000 ? pc & 0x1fff'ffff : ~0u;
-  if(u32 cycles = rdpBusyStall(ICacheFillStall, rdp.timing.contendCpuI, RDP::CpuInstructionFill, address)) step(cycles * 2);
+  busRowUse(address & ~31u);
+  step(ICacheFillClocks[busSame] + icacheBusyStall(address) * 2);  //the whole fill: the block charges nothing for it
 }
 
 template<bool Recompiled>

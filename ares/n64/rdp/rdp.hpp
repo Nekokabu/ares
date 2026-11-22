@@ -181,7 +181,6 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    contendCpuI = 6.1;      //a CPU instruction cache line fill (32 bytes): 5.0 to 6.8
     f64    contendCpuW = 5.0;      //a CPU data cache write-back (16 bytes)
     f64    contendCpuU = 2.6;      //an uncached CPU write
-    u32    cpuRow[8] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};  //the row (address >> 11) the CPU used last in each megabyte, beside a working RDP
     f64    cpuLineSize = 0.3;      //a 16-byte data line costs that much less than a 32-byte instruction line
     f64    cpuOtherRow = 4.5, cpuOtherRowVi = 0.6;  //a fill in another row: + 4.5 clocks x (1 + (scale of the CPU transfers - 1) x 0.6) (task_timing v33)
     f64    cpuTask = 0.6;          //a cache line transfer while the RSP runs: + 0.6 clocks (x the scale) (task_timing v30 to v35: beside the task against beside the RDP alone)
