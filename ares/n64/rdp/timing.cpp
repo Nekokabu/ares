@@ -74,6 +74,7 @@ auto RDP::timingReset() -> void {
   timing.cpuLossData = timing.contendCpu; timing.cpuLossInstruction = timing.contendCpuI;
   timing.atomicCost = t.atomicCost; timing.aaSpanCost = t.aaSpanCost;
   timing.writeOnlySpan = t.writeOnlySpan; timing.writeOnlySpanWide = t.writeOnlySpanWide;
+  timing.blendOnlyTri = t.blendOnlyTri; timing.roundRow = t.roundRow;
   timing.writeOnlyTri = t.writeOnlyTri; timing.writeOnlyShade = t.writeOnlyShade; timing.writeOnlyTexture = t.writeOnlyTexture;
   timing.blendOnlySpan = t.blendOnlySpan; timing.blendOnlySpanWide = t.blendOnlySpanWide; timing.depthSpan = t.depthSpan; timing.depthSpanWide = t.depthSpanWide; timing.clipRow = t.clipRow; timing.rowAbove = t.rowAbove;
   timing.fillSpan = t.fillSpan; timing.fillSpanWide = t.fillSpanWide; timing.fillPixel = t.fillPixel;
@@ -567,6 +568,7 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
     else { timing.spanDzdx = dzdx; timing.spanDz = (fabs(dzdx) + fabs(dzdy)) / 8192.0 + 1.0; }
   } else timing.spanZKnown = timing.zSourceT && (timing.zCompare || timing.zUpdate);
   if(!zbuffer && timing.spanZKnown) { timing.spanZ = (f64)timing.primZ * 65536.0; timing.spanDzdx = 0.0; timing.spanDz = 1.0; }
+  u32 edgeSpans = 0, edgeWidest = 0, rounds = 0; f64 edgeCycles = 0.0;
   {
     //a row that is walked all the way round. The RDP walks a row from where the major edge (XH) stands on the row's
     //reference sub-scanline towards the far end of the span, counting the pixels in 12 bits. A row is drawn when one of
@@ -603,11 +605,26 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
       if(!any || over || under) continue;
       s32 start = (s32)(u32)(XH + (s64)(y - (yh >> 2)) * (DXH << 2) + (offset ? 3 * DXH : 0)) >> 15;
       s32 length = flip ? (right >> 3) - start : start - (left >> 3);
-      if(length < 0) round += length & 0xfff;
+      if(length < 0) { round += length & 0xfff; rounds++; continue; }
+      //a drawn row whose centre line lies outside [YH, YL): the first and the last row of a triangle whose corners are
+      //not on whole rows. The loop below goes by the centre line and does not see them; the RDP draws them like any
+      //other row. Timed one by one behind their predecessors, 1767 depth-tested triangles of Beetle Adventure Racing
+      //were 15 / 64 / 121 clocks short with 0 / 1 / 2 such rows (task_timing v49)
+      f64 yc = y + 0.5;
+      if((yc < fyh || yc >= fyl) && y >= rowStart && y < rowEnd) {
+        s32 px0 = left >> 3, px1 = right >> 3;
+        if(px1 > timing.scissorX1 - 1) px1 = timing.scissorX1 - 1;
+        u32 pixels = px1 >= px0 ? px1 - px0 + 1 : 1;
+        f64 ycz = yc < fyh ? fyh : fyl;
+        if(zbuffer && !timing.zSourceT) timing.spanZ = zTop + dzde * (ycz - fyh) - dzdx * (fxh + fdxhdy * (ycz - fyh));
+        edgeCycles += timingSpan(px0, y, pixels); edgeSpans++; if(pixels > edgeWidest) edgeWidest = pixels;
+      }
     }
-    if(round) cycles += (timing.cycleType == 0 ? 1.0 : timing.cycleType == 1 ? 2.0 : 0.5) * round;
+    //a row walked all the way round costs 128 to 161 clocks beyond its pixels (task_timing v49)
+    if(round) cycles += (timing.cycleType == 0 ? 1.0 : timing.cycleType == 1 ? 2.0 : 0.5) * round + timing.roundRow * rounds;
   }
-  u32 widest = 0, spans = 0;
+  u32 widest = edgeWidest, spans = edgeSpans;
+  cycles += edgeCycles;
   for(s32 row = rowStart; row < rowEnd; row++) {
     f64 yc = row + 0.5;
     if(yc < fyh || yc >= fyl) continue;
@@ -671,6 +688,8 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
   //span in 1-cycle mode (DK64 -3.2%) and nothing in 2-cycle mode (Beetle Adventure Racing: 0).
   if(timing.atomicPrim) cycles += timing.atomicCost;
   if(timing.antialias && timing.cycleType == 0) cycles += timing.aaSpanCost * (f64)spans;
+  //a blend-only triangle (IMAGE_READ, no depth)
+  if(timing.memoryBound && !(timing.zCompare || timing.zUpdate) && timing.cycleType < 2) cycles += timing.blendOnlyTri;
   if(!timing.memoryBound && timing.cycleType < 2) {
     //a write-only triangle (no image read, no depth): the texture words add 6 clocks to an 8-row triangle
     //(rdp_timing v44/v47/v48: 33.4 against 32.7 clocks per span with and without texture)
