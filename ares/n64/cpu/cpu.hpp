@@ -98,7 +98,14 @@ struct CPU : Thread {
   //CPU pays 'WriteBufferCycles' for that (cpu_timing v19: 3 more than a clean store miss when the
   //next miss comes 48 cycles later).
   enum : u32 { WriteBufferCycles = 3, WriteBufferEntries = 4 };
-  enum : u32 { UncachedWriteCycles = 16, RcpWriteCycles = 10, MiWriteCycles = 2, BusTurnaroundCycles = 9 };
+  //cpu_timing v20 / v22, clocks (half cycles): an uncached RDRAM word occupies the bus for 16.5 cycles in the row the
+  //CPU used last in that megabyte, 27 in another ([0]); an SP register write 10.5, an MI register write 3. An
+  //uncached or register read behind such a write may start 4.5 cycles before the next write could.
+  static constexpr u32 UncachedWriteClocks[2] = {54, 33};
+  enum : u32 { RcpWriteClocks = 21, MiWriteClocks = 6, BusTurnaroundCycles = 9, ReadBehindWriteClocks = 9 };
+  //an exception and the eret that ends it cost 4 cycles together (cpu_timing v22: syscall and break into a handler
+  //of five instructions; how they divide is not measured)
+  enum : u32 { ExceptionCycles = 2, EretCycles = 2 };
   enum : u32 { UncachedWriteStall = 15 };  //while the RDP draws (rdp_timing v17: 33 cycles per uncached write)
   s64 clockEpoch = 0;          //Thread::clock is reset at every synchronize(); epoch + clock is monotonic
   s64 busFreeAt = 0;           //when the last posted write leaves the bus
@@ -107,6 +114,7 @@ struct CPU : Thread {
   bool wbPending = false;      //a dirty line waits to be written back after the fill that evicted it
   auto busNow() const -> s64 { return clockEpoch + Thread::clock; }
   auto busWait() -> void { s64 now = busNow(); if(busFreeAt > now) step((u32)(busFreeAt - now)); wbCount = 0; }
+  auto busWaitRead() -> void { s64 now = busNow(), until = busFreeAt - ReadBehindWriteClocks; if(until > now) step((u32)(until - now)); wbCount = 0; }
   auto busWaitFill() -> void {
     s64 now = busNow(), until = busFreeAt + BusTurnaroundCycles * 2;
     if(busFreeAt > now - BusTurnaroundCycles * 2 && until > now) step((u32)(until - now));
@@ -114,8 +122,10 @@ struct CPU : Thread {
   }
   auto postWrite(u32 paddr) -> void;
   auto postWriteBack() -> void;
-  //an uncached RDRAM read stalls the pipeline for 32 cycles in all (cpu_timing v14; nemu64-test agrees)
-  enum : u32 { UncachedReadCycles = 31, UncachedReadStall = 2 };  //the stall: while the RDP draws (task_timing v29)
+  //an uncached RDRAM read stalls the pipeline for 33.5 cycles in all in the row the CPU used last in that
+  //megabyte, for 41.5 in another row (cpu_timing v20 / v22; clocks beyond the instruction's own cycle)
+  static constexpr u32 UncachedReadClocks[2] = {81, 65};
+  enum : u32 { UncachedReadStall = 2 };  //the stall: while the RDP draws (task_timing v29)
   //FPU costs measured with cpu_timing v11/v14/v18. With ordinary operands add/sub (single and
   //double) issue in 3 cycles, mul.s in 5, mul.d in 8, div.s and sqrt.s in 29, div.d and sqrt.d in
   //58, conversions in 5, compares in 1; a dependent instruction waits one more cycle (v18). The
@@ -125,10 +135,10 @@ struct CPU : Thread {
   //are not charged by the interpreter.
   auto fpuCycles(u32 issue) const -> u32 { return (issue - 1) * 2; }
   auto fpuLatency(u32 instruction) const -> u32;
-  //pipeline hazards measured with cpu_timing v11/v14/v19: a load or an mfc0 followed by an
-  //instruction that uses its result costs 1 more cycle, a store followed by another memory
-  //instruction 1 more, mtc0 1 more; a likely branch that is not taken still spends the cycle of
-  //the nullified delay slot
+  //pipeline hazards measured with cpu_timing v11/v14/v19/v20/v22: a load or an mfc0 followed by an
+  //instruction whose rs or rt field is the register loaded costs 1 more cycle, a store followed
+  //by a load or a store 1 more, mtc0 1 more; a likely branch that is not taken still spends the
+  //cycle of the nullified delay slot
   auto hazardCycles(u32 instruction, u32 next) -> u32;
 
   auto power(bool reset) -> void;

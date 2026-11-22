@@ -242,10 +242,12 @@ auto CPU::CACHE(u8 operation, cr64& rs, s16 imm) -> void {
   }
 
   }
-  //a cache operation costs 5 cycles (cpu_timing v18); a dirty line it wrote back leaves through the
-  //write buffer once the bus is free
-  step(3 * 2);
-  if(wbPending) { busWait(); postWriteBack(); }
+  //a data cache operation costs 5 cycles, an instruction cache operation 6; one that writes a dirty line
+  //back waits until the line has left the bus (cpu_timing v20: sw; cache Hit_Write_Back_D costs 13.9
+  //cycles more than two nops)
+  u32 extra = operation == 0x14 ? 1 : (operation & 3) == 0 ? 5 : 4;  //Fill_I: the fill and one cycle (v22: 44.4)
+  if(wbPending) { busWait(); postWriteBack(); busWait(); extra -= WriteBufferCycles; }
+  step(extra * 2);
 }
 
 auto CPU::DADD(r64& rd, cr64& rs, cr64& rt) -> void {

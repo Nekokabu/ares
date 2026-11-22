@@ -233,28 +233,30 @@ auto CPU::fpuLatency(u32 instruction) const -> u32 {
 auto CPU::hazardCycles(u32 instruction, u32 next) -> u32 {
   auto op = instruction >> 26;
   auto isLoad = [](u32 o) { return (o >= 0x20 && o <= 0x27) || o == 0x37 || o == 0x1a || o == 0x1b || o == 0x30 || o == 0x34 || o == 0x31 || o == 0x35; };
-  auto isStore = [](u32 o) { return (o >= 0x28 && o <= 0x2f) || o == 0x38 || o == 0x3c || o == 0x39 || o == 0x3d; };
+  auto isStore = [](u32 o) { return (o >= 0x28 && o <= 0x2f) || o == 0x38 || o == 0x3c || o == 0x39 || o == 0x3d || o == 0x3f; };
   u32 cycles = 0;
   bool mfc0 = op == 0x10 && (instruction >> 21 & 31) <= 1;  //MFC0/DMFC0: as a load (cpu_timing v19: Count, Status, Cause alike)
   if(op == 0x10 && ((instruction >> 21 & 31) == 4 || (instruction >> 21 & 31) == 5)) cycles += 1;  //MTC0/DMTC0 cost 2
   if(!next) return cycles;
   auto nop = next >> 26;
-  if(isStore(op) && (isLoad(nop) || isStore(nop) || nop == 0x2f)) return cycles + 1;  //the store occupies the data cache for one more cycle
+  if(isStore(op) && (isLoad(nop) || isStore(nop))) return cycles + 1;  //the store occupies the data cache for one more cycle
   if(!isLoad(op) && !mfc0) return cycles;
-  if(op == 0x31 || op == 0x35) return cycles;  //LWC1/LDC1: handled by the FPU scoreboard
-  u32 rt = instruction >> 16 & 31;
+  //The interlock behind a load (or mfc0) compares the next instruction's rs and rt fields with the register
+  //loaded, whether that instruction reads the field or writes it (cpu_timing v20 / v22): lw t2; lw t2 and
+  //lw t2; addiu t2, zero, 5 and lw t2; beq t2, ... cost one cycle as lw t2; addu t3, t2, t2 does; lw t2; lw t3
+  //costs nothing. An FPU load is compared with the next FPU load's register only (the FPU scoreboard has the rest).
+  u32 rt = instruction >> 16 & 31, nrs = next >> 21 & 31, nrt = next >> 16 & 31;
+  if(op == 0x31 || op == 0x35) return cycles + ((nop == 0x31 || nop == 0x35) && nrt == rt ? 1 : 0);
   if(rt == 0) return cycles;
-  u32 nrs = next >> 21 & 31, nrt = next >> 16 & 31;
-  bool readsRs = !(nop == 0x02 || nop == 0x03 || nop == 0x0f || nop == 0x10 || nop == 0x11 || nop == 0x12);
-  bool readsRt = nop == 0x00 || isStore(nop) || (nop == 0x10 && (nrs == 4 || nrs == 5)) || (nop == 0x11 && (nrs == 4 || nrs == 5 || nrs == 6));
-  if(nop == 0x00) {  //SPECIAL: JR/JALR and SLL/SRL/SRA (rs field is the shift amount) read differently
+  if(nop == 0x02 || nop == 0x03) return cycles;  //j, jal: no register fields
+  if(nop == 0x00) {
     u32 fn = next & 0x3f;
     if(fn == 0x08 || fn == 0x09) return cycles;  //measured: lw ra; jr ra costs nothing extra
-    if(fn <= 0x03) readsRs = false;
+    return cycles + ((fn > 0x03 && nrs == rt) || nrt == rt ? 1 : 0);  //SLL/SRL/SRA: the rs field is not a register
   }
-  if(nop == 0x01 || nop == 0x04 || nop == 0x05 || nop == 0x14 || nop == 0x15 || nop == 0x06 || nop == 0x07 || nop == 0x16 || nop == 0x17) return cycles;  //branches
-  if((readsRs && nrs == rt) || (readsRt && nrt == rt)) cycles += 1;
-  return cycles;
+  if(nop == 0x10 || nop == 0x11 || nop == 0x12) return cycles + ((nrs == 4 || nrs == 5 || nrs == 6) && nrt == rt ? 1 : 0);  //mtc0, mtc1, ctc1 of the register
+  if(nop == 0x01 || nop == 0x2f) return cycles + (nrs == rt ? 1 : 0);  //regimm branches, cache: the rt field is not a register
+  return cycles + (nrs == rt || nrt == rt ? 1 : 0);
 }
 
 auto CPU::icacheBusyStall(u32 paddr) -> u32 {
@@ -281,13 +283,13 @@ auto CPU::postWrite(u32 paddr) -> void {
     step((u32)(wbDone[wbHead] - now)); now = busNow();
     wbHead = wbHead + 1 & 3; wbCount--;
   }
-  u32 cycles;
+  u32 clocks;
   if(paddr < 0x03f0'0000) { busRowUse(paddr); viStallCycles = ViStallUncached; }
-  if(paddr < 0x03f0'0000) cycles = UncachedWriteCycles + rdpBusyStall(UncachedWriteStall, rdp.timing.contendCpuU, RDP::CpuUncachedWrite);
-  else if((paddr & 0xfff0'0000) == 0x0430'0000) cycles = MiWriteCycles;
-  else cycles = RcpWriteCycles;
+  if(paddr < 0x03f0'0000) clocks = UncachedWriteClocks[busSame] + rdpBusyStall(UncachedWriteStall, rdp.timing.contendCpuU, RDP::CpuUncachedWrite) * 2;
+  else if((paddr & 0xfff0'0000) == 0x0430'0000) clocks = MiWriteClocks;
+  else clocks = RcpWriteClocks;
   s64 start = busFreeAt > now ? busFreeAt : now;
-  s64 done = start + cycles * 2;
+  s64 done = start + clocks;
   wbDone[wbHead + wbCount & 3] = done; wbCount++;
   busFreeAt = done;
 }

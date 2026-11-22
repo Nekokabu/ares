@@ -753,7 +753,10 @@ auto CPU::Recompiler::emit(u64 vaddr, u32 address, u64 stateKey) -> Block* {
       }
     }
 
-    if(firstInstruction || (ii.vaddr & 0x1f) == 0) {
+    //a branch inside the block can land in the middle of a line whose check, at the line's first instruction, was
+    //never passed: check at every internal entry too, as the interpreter does at every fetch. Without it an
+    //instruction cache miss behind a forward branch was not charged and the line not filled.
+    if(firstInstruction || (ii.vaddr & 0x1f) == 0 || isInternalEntry) {
       // Keep icache tag/coherency checks in sync with interpreter behavior.
       flushDeferredCycles();
       if(!self.icache.coherent(ii.vaddr, ii.address)) {
