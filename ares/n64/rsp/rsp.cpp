@@ -35,9 +35,15 @@ auto RSP::main() -> void {
     auto clock = Thread::clock;
 
     if(status.halted) {
-      step(128);
-      profile.cycles += 128;
-      profile.haltedCycles += 128;
+      //a halted RSP idles up to 128 clocks at a time, but never past the thread it follows, and one cycle at a time
+      //while a DMA transfer runs: stepping 128 clocks it was up to 127 clocks ahead, and a transfer the CPU started
+      //was over that much before its time (or, shorter than the lead, that much after), as the phase had it
+      u32 clocks = 128;
+      if(dma.busy.any()) clocks = 3;
+      else if(-Thread::clock < 128) clocks = -Thread::clock;
+      step(clocks);
+      profile.cycles += clocks;
+      profile.haltedCycles += clocks;
     } else {
       instruction();
     }
