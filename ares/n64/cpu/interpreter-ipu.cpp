@@ -248,16 +248,22 @@ auto CPU::CACHE(u8 operation, cr64& rs, s16 imm) -> void {
 
   }
   //a data cache operation costs 5 cycles, 7 when it invalidates a line that was valid, 11 when it writes a dirty
-  //line back; an instruction cache operation 6 (cpu_timing v20, v24). The line written back is posted and the CPU
-  //goes on; only when the line before it has not left the bus yet does the operation wait for that, and for the
-  //system clock's next edge (v24: 512 dirty lines one behind the other take 21.3 cycles each in one row of RDRAM,
-  //31.75 each in another row every time; one dirty line in four or eight takes 11 whatever the row)
+  //line back; an instruction cache operation 6 (cpu_timing v20, v24). The line written back goes into the write
+  //buffer and the CPU goes on. The buffer holds two lines. The bus takes them one after the other, 11 cycles and
+  //the write itself for each (21 cycles in the row of RDRAM the CPU used last, 31.5 in another), and a line's place
+  //in the buffer is free again after those 11 cycles. So up to four dirty lines one behind the other cost 11
+  //cycles each, a longer run waits from the fifth or sixth on, and without end every line takes what the bus
+  //takes (cpu_timing v25: runs of 2 to 32 dirty lines between clean ones wait 0, 0, 0.8, 4.8, 20.6, 46.9, 81 and
+  //193.5 cycles a run of 2, 3, 4, 6, 8, 12, 16 and 32; v24: 21.3 / 31.75 cycles a line with every line dirty)
   u32 extra = operation == 0x14 ? 1 : (operation & 3) == 0 ? 5 : invalidates ? 6 : 4;  //Fill_I: the fill and one cycle (v22: 44.4)
   if(wbPending) {
-    //three of the cycles were charged when the line entered the write buffer
-    if(s64 wait = busFreeAt + WriteBufferCycles * 2 - busNow(); wait > 0) { step((u32)wait); busAlign(); }
-    step((CacheWriteBackCycles - WriteBufferCycles) * 2);
+    step((CacheWriteBackCycles - WriteBufferCycles) * 2);  //three of the cycles were charged when the line was taken
+    u32 slot = wbSlotFreeAt[0] <= wbSlotFreeAt[1] ? 0 : 1;
+    if(s64 wait = wbSlotFreeAt[slot] - busNow(); wait > 0) step((u32)wait);
+    s64 start = wbChainFreeAt > busNow() ? wbChainFreeAt : busNow(), free = busFreeAt;
     postWriteBack();
+    wbChainFreeAt = start + CacheWriteBackHoldClocks + (busFreeAt - (free > busNow() ? free : busNow()));  //the 11 cycles and the write
+    wbSlotFreeAt[slot] = start + CacheWriteBackHoldClocks;
   } else {
     step(extra * 2);
   }
