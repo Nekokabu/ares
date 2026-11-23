@@ -171,6 +171,8 @@ auto CPU::read(PhysAccess access) -> maybe<u64> {
   if(context.littleEndian()) paddr = reverseEndianPaddr<Size>(paddr);
   if(access.cache) return dcache.read<Size>(access.vaddr, paddr);
   busWaitRead();  //a read waits for the writes posted before it (v14/v18), less the end of the last one (v22)
+  if(paddr >= 0x0400'0000 && paddr < 0x0490'0000) busAlign();
+  if(paddr >= 0x0400'0000 && paddr < 0x0404'0000) step(SpMemoryReadClocks);
   //RDRAM: the RCP devices charge their own cost. While the RDP works the read takes longer and holds it up (task_timing v29)
   if(paddr < 0x03f0'0000) { busRowUse(paddr); viStallCycles = ViStallUncached; }
   if(paddr < 0x03f0'0000) step(UncachedReadClocks[busSame] + rdpBusyStall(UncachedReadStall, rdp.timing.contendCpuR, RDP::CpuUncachedRead, paddr) * 2);

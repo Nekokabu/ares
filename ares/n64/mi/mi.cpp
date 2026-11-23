@@ -55,7 +55,7 @@ auto MI::poll() -> void {
 }
 
 auto MI::power(bool reset) -> void {
-  readCycles = 11;  //an MI register read stalls the CPU for 12 cycles in all (cpu_timing v20; v14 read 11)
+  readCycles = 10;  //an MI register read takes 10 cycles from the system clock edge it starts on (cpu_timing v23)
   irq = {};
   io = {};
 }

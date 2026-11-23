@@ -1,6 +1,6 @@
 template<typename T>
 struct RCP {  //A device which is part of RCP
-  const u32 DefaultReadClocks = 43;  //an RCP register read stalls the CPU for 22.5 cycles in all (cpu_timing v20: SP_STATUS; MI: 12). Clocks = half cycles
+  const u32 DefaultReadClocks = 42;  //an RCP register read takes 21 CPU cycles from the edge of the system clock it starts on (cpu_timing v23: SP_STATUS; MI: 10). Clocks = half cycles
   const u32 DefaultWriteCycles = 0;  //not implemented until we implement the CPU write queue
   u32 readCycles = 0;  //a device whose registers answer faster sets this (MI)
 

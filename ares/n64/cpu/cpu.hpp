@@ -105,7 +105,7 @@ struct CPU : Thread {
   enum : u32 { RcpWriteClocks = 21, MiWriteClocks = 6, BusTurnaroundCycles = 9, ReadBehindWriteClocks = 9 };
   //an exception and the eret that ends it cost 4 cycles together (cpu_timing v22: syscall and break into a handler
   //of five instructions; how they divide is not measured)
-  enum : u32 { ExceptionCycles = 2, EretCycles = 2 };
+  enum : u32 { ExceptionCycles = 2, EretCycles = 2, InterruptCycles = 1, SpMemoryReadClocks = 12 };  //InterruptCycles: what an interrupt costs over another exception (cpu_timing v23)
   enum : u32 { UncachedWriteStall = 15 };  //while the RDP draws (rdp_timing v17: 33 cycles per uncached write)
   s64 clockEpoch = 0;          //Thread::clock is reset at every synchronize(); epoch + clock is monotonic
   s64 busFreeAt = 0;           //when the last posted write leaves the bus
@@ -114,6 +114,10 @@ struct CPU : Thread {
   bool wbPending = false;      //a dirty line waits to be written back after the fill that evicted it
   auto busNow() const -> s64 { return clockEpoch + Thread::clock; }
   auto busWait() -> void { s64 now = busNow(); if(busFreeAt > now) step((u32)(busFreeAt - now)); wbCount = 0; }
+  //the CPU's bus runs on the system clock, two thirds of its own (three half cycles): a read of an RCP register
+  //starts on that clock's next edge (cpu_timing v23: loops with one or two reads of SP_STATUS take a multiple of
+  //1.5 cycles a round)
+  auto busAlign() -> void { s64 phase = busNow() % 3; if(phase < 0) phase += 3; if(phase) step((u32)(3 - phase)); }
   auto busWaitRead() -> void { s64 now = busNow(), until = busFreeAt - ReadBehindWriteClocks; if(until > now) step((u32)(until - now)); wbCount = 0; }
   auto busWaitFill() -> void {
     s64 now = busNow(), until = busFreeAt + BusTurnaroundCycles * 2;

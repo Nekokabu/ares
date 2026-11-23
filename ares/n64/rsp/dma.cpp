@@ -49,10 +49,12 @@ auto RSP::dmaTransferStart(Thread& thread, bool chained) -> void {
     dma.current = dma.pending;
     dma.busy    = dma.full;
     dma.full    = {0,0};
-    u32 clocks = dmaClocks(dma.current.length, dma.busy.read), head = 0;
-    if(!chained) head += dma.busy.read ? DmaClocksRead : DmaClocksWrite;
+    bool halted = status.halted;
+    u32 clocks = dmaClocks(dma.current.length, dma.busy.read, halted), head = 0;
+    if(!chained) head += dma.busy.read ? (halted ? DmaClocksReadHalted : DmaClocksRead) : (halted ? DmaClocksWriteHalted : DmaClocksWrite);
     u32 megabyte = (u32)dma.current.dramAddress >> 20 & 7, row = (u32)dma.current.dramAddress >> 11;
     if(dma.row[megabyte] != row) head += DmaClocksRow;
+    clocks += ((((u32)dma.current.dramAddress + (u32)dma.current.length + 7) >> 11) - row) * DmaClocksCross;
     dma.row[megabyte] = ((u32)dma.current.dramAddress + (u32)dma.current.length) >> 11;
     dmaQueue(clocks + head, thread, head);
     rdp.timingDelay(dmaContention(true));  //the RDP loses the bus meanwhile

@@ -282,8 +282,12 @@ struct RSP : Thread, Memory::RCP<RSP> {
   //(rsp_timing v16's 38 cycles for 8 bytes were a whole iteration of its kernel less an empty loop: the kernel's
   //eight instructions and its polling were in it. With that value the RSP's part of the graphics tasks of
   //task_timing v39 took 1.6 to 3.9 % longer than on the console.)
-  enum : u32 { DmaClocksRead = 44, DmaClocksWrite = 22, DmaClocksRow = 15 };
-  static constexpr auto dmaClocks(u32 length, bool read) -> u32 { return (length + 8) * (read ? 363 : 344) / 800; }
+  //while the RSP is halted - a transfer the CPU starts to load a task - the fixed parts and the rates are a little
+  //lower, and every 2 KiB row of RDRAM a transfer goes on into costs 23 clocks (cpu_timing v23: the CPU reads
+  //SP_STATUS once, a given number of cycles after it wrote the length; task_timing v41's transfers one behind the
+  //other took 1.2 to 1.9 RSP cycles more each, 352 bytes at a time)
+  enum : u32 { DmaClocksRead = 44, DmaClocksWrite = 22, DmaClocksRow = 15, DmaClocksReadHalted = 37, DmaClocksWriteHalted = 17, DmaClocksCross = 23 };
+  static constexpr auto dmaClocks(u32 length, bool read, bool halted = false) -> u32 { return (length + 8) * (read ? (halted ? 352 : 363) : (halted ? 335 : 344)) / 800; }
   //the DMA shares RDRAM with the VI and the CPU (rsp_timing v19): in the games' 320x240 AA modes it takes
   //18% longer (4% in the ROM's replicate mode), and every CPU cache line transfer that overlaps it delays
   //it by about 18 RCP clocks while that transfer itself waits about 19 CPU cycles (a 3.5 KiB DMA beside a
