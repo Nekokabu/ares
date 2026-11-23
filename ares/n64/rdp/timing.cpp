@@ -824,6 +824,32 @@ auto RDP::timingComplete() -> void {
 //account for one complete RDP command (ops[0] holds the first 64-bit word)
 auto RDP::timingCommand(const u64* ops, u32 length) -> void {
   if(!timing.enable) return;
+  auto& t = timing;
+  u64 before = t.submitted;
+  timingWork(ops, length);
+  u64 after = t.submitted;
+
+  //the fetch pointer (see Timing::ranges): one record per command, or per run of short commands
+  u32 start = t.rangeCursor;
+  u32 end = start + length * 8;
+  if(end > command.end) end = command.end;
+  t.rangeCursor = end;
+  bool fresh = t.rangeFresh;
+  if(t.rangeCount && !fresh) {
+    auto& last = t.ranges[(t.rangeHead + t.rangeCount - 1) & 4095];
+    if(last.end == start && last.after == before && (last.after - last.before) + (after - before) <= 256) {
+      last.end = end;
+      last.after = after;
+      return;
+    }
+  }
+  if(fresh) { t.rangeFreshBefore = before; t.rangeFresh = 0; }
+  if(t.rangeCount == 4096) { t.rangeHead = (t.rangeHead + 1) & 4095; t.rangeCount--; }
+  t.ranges[(t.rangeHead + t.rangeCount) & 4095] = {start, end, before, after, fresh};
+  t.rangeCount++;
+}
+
+auto RDP::timingWork(const u64* ops, u32 length) -> void {
   u64 op = ops[0];
   u32 code = op >> 56 & 0x3f;
   const f64 state = rdp_tm_state_cmd(command.source);

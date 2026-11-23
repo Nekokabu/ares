@@ -30,6 +30,7 @@ auto RDP::crash(const char *reason) -> void {
   timing.pendingVi = timing.viPart = timing.viCarry = 0.0;
   timing.syncQueued = 0;
   timing.rangeCount = 0;
+  timing.rangeCursor = 0;
   timing.rangeFresh = 0;
   timing.rangeFreshBefore = 0;
   timing.depthSeen = timing.depthLast = 0;

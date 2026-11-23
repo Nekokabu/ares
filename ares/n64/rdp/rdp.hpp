@@ -72,6 +72,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
   //timing.cpp
   auto timingReset() -> void;
   auto timingCommand(const u64* ops, u32 length) -> void;
+  auto timingWork(const u64* ops, u32 length) -> void;
   auto timingSyncFull() -> void;
   auto timingStep(u32 clocks) -> u32;
   auto timingComplete() -> void;
@@ -306,13 +307,21 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //Adventure Racing) and waits whenever the next flush would overwrite what the RDP has not fetched
     //yet, and at the end of the FIFO waits for DPC_CURRENT == DPC_END before wrapping. With the pointer
     //at the end the RSP finished a frame's task in 0.5 VI while the RDP drew for 1.5 VI; on the console
-    //the task ends 0.05-0.3 VI before the RDP does (task_timing v20). So each DPC_END write records the
-    //range and the work it queued, and DPC_CURRENT is read as the point of the oldest unfinished range
-    //that the completed work has reached.
+    //the task ends 0.05-0.3 VI before the RDP does (task_timing v20). So the commands are recorded with
+    //the work they queued, and DPC_CURRENT is read from the oldest one that the completed work has not
+    //finished.
+    //The pointer does not move while a command is in work: it stands at the end of that command for as
+    //long as the command takes - 33000-45000 ticks of Count for a large primitive, against 6500-24000 with
+    //a pointer that moved evenly through each DPC_END range (task_timing v50, a trace of DPC_CURRENT
+    //during four display lists of Beetle Adventure Racing). Commands that follow each other are kept as
+    //one record up to 256 clocks of work.
+    //(Not in the model: the console's pointer stands 23-32 words further on, the commands already
+    //fetched behind the one in work; rdp_timing v71, task_timing v50.)
     struct Range { u32 start, end; u64 before, after; bool fresh; };
-    Range  ranges[2048];
+    Range  ranges[4096];
     u32    rangeHead, rangeCount;
-    bool   rangeFresh;             //the next range begins at a new DPC_START
+    u32    rangeCursor;            //the address of the next command of the range in work
+    bool   rangeFresh;             //the next command begins at a new DPC_START
     u64    rangeFreshBefore;       //the work submitted before the last range that began at a new DPC_START
     bool   depthSeen, depthLast;   //a primitive of this frame / of the previous one used the depth buffer (for the SP DMA's placement)
   } timing;

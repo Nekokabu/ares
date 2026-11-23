@@ -19,14 +19,10 @@ auto RDP::readWord(u32 address, Thread& thread) -> u32 {
     data.bit(0,23) = command.current;
     if(timing.enable && timing.pending) {
       auto& t = timing;
-      while(t.rangeCount > 1 && t.ranges[t.rangeHead].after <= t.completed) { t.rangeHead = (t.rangeHead + 1) & 2047; t.rangeCount--; }
+      while(t.rangeCount > 1 && t.ranges[t.rangeHead].after <= t.completed) { t.rangeHead = (t.rangeHead + 1) & 4095; t.rangeCount--; }
       if(t.rangeCount) {
-        auto& r = t.ranges[t.rangeHead];
-        u64 done = t.completed > r.before ? t.completed - r.before : 0;
-        u64 span = r.after > r.before ? r.after - r.before : 1;
-        if(done > span) done = span;
-        u32 bytes = r.end >= r.start ? r.end - r.start : 0;
-        data.bit(0,23) = (r.start + (u32)((u64)bytes * done / span)) & ~7;
+        //the command in work has been fetched whole
+        data.bit(0,23) = t.ranges[t.rangeHead].end & ~7;
       }
     }
     if(&thread == &cpu) cpu.forceSynchronize();
@@ -50,7 +46,7 @@ auto RDP::readWord(u32 address, Thread& thread) -> u32 {
     //write it got up to five buffers ahead here and finished its task 3 to 8% early)
     data.bit(10) = command.startValid;
     //(the ranges are queued in the order of their work, so the last one that began at a new DPC_START decides.
-    //Looking through all 2048 of them at every read made a microcode that polls this register and never reads
+    //Looking through all of them at every read made a microcode that polls this register and never reads
     //DPC_CURRENT, libdragon's, run at a twentieth of the speed)
     if(timing.enable && timing.pending && timing.rangeFreshBefore > timing.completed) data.bit(10) = 1;
     if(&thread == &cpu) cpu.forceSynchronize();
@@ -103,17 +99,8 @@ auto RDP::writeWord(u32 address, u32 data_, Thread& thread) -> void {
       command.current = command.start;
       command.startValid = 0;
     }
-    Timing::Range range{command.current, command.end, timing.submitted, 0, 0};
+    timing.rangeCursor = command.current;
     flushCommands();
-    range.after = timing.submitted;
-    range.fresh = timing.rangeFresh;
-    if(timing.enable && range.after > range.before) {
-      auto& t = timing;
-      if(range.fresh) t.rangeFreshBefore = range.before;
-      t.rangeFresh = 0;
-      if(t.rangeCount == 2048) { t.rangeHead = (t.rangeHead + 1) & 2047; t.rangeCount--; }
-      t.ranges[(t.rangeHead + t.rangeCount) & 2047] = range; t.rangeCount++;
-    }
     if(&thread == &cpu) cpu.forceSynchronize();
   }
 
