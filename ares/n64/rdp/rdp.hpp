@@ -313,6 +313,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
     Range  ranges[2048];
     u32    rangeHead, rangeCount;
     bool   rangeFresh;             //the next range begins at a new DPC_START
+    u64    rangeFreshBefore;       //the work submitted before the last range that began at a new DPC_START
     bool   depthSeen, depthLast;   //a primitive of this frame / of the previous one used the depth buffer (for the SP DMA's placement)
   } timing;
 

@@ -49,9 +49,10 @@ auto RDP::readWord(u32 address, Thread& thread) -> u32 {
     //output buffer again, never gets more than the buffer ahead of the RDP; with the bit cleared at the next DPC_END
     //write it got up to five buffers ahead here and finished its task 3 to 8% early)
     data.bit(10) = command.startValid;
-    if(timing.enable && timing.pending) {
-      for(u32 n : range(timing.rangeCount)) { auto& r = timing.ranges[(timing.rangeHead + n) & 2047]; if(r.fresh && r.before > timing.completed) { data.bit(10) = 1; break; } }
-    }
+    //(the ranges are queued in the order of their work, so the last one that began at a new DPC_START decides.
+    //Looking through all 2048 of them at every read made a microcode that polls this register and never reads
+    //DPC_CURRENT, libdragon's, run at a twentieth of the speed)
+    if(timing.enable && timing.pending && timing.rangeFreshBefore > timing.completed) data.bit(10) = 1;
     if(&thread == &cpu) cpu.forceSynchronize();
   }
 
@@ -108,6 +109,7 @@ auto RDP::writeWord(u32 address, u32 data_, Thread& thread) -> void {
     range.fresh = timing.rangeFresh;
     if(timing.enable && range.after > range.before) {
       auto& t = timing;
+      if(range.fresh) t.rangeFreshBefore = range.before;
       t.rangeFresh = 0;
       if(t.rangeCount == 2048) { t.rangeHead = (t.rangeHead + 1) & 2047; t.rangeCount--; }
       t.ranges[(t.rangeHead + t.rangeCount) & 2047] = range; t.rangeCount++;
