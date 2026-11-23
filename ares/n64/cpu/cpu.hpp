@@ -105,7 +105,7 @@ struct CPU : Thread {
   enum : u32 { RcpWriteClocks = 21, MiWriteClocks = 6, BusTurnaroundCycles = 9, ReadBehindWriteClocks = 9 };
   //an exception and the eret that ends it cost 4 cycles together (cpu_timing v22: syscall and break into a handler
   //of five instructions; how they divide is not measured)
-  enum : u32 { ExceptionCycles = 2, EretCycles = 2, InterruptCycles = 1, SpMemoryReadClocks = 12 };  //InterruptCycles: what an interrupt costs over another exception (cpu_timing v23)
+  enum : u32 { ExceptionCycles = 2, EretCycles = 2, InterruptCycles = 1, SpMemoryReadClocks = 12, CacheWriteBackCycles = 10 };  //InterruptCycles: what an interrupt costs over another exception (cpu_timing v23)
   enum : u32 { UncachedWriteStall = 15 };  //while the RDP draws (rdp_timing v17: 33 cycles per uncached write)
   s64 clockEpoch = 0;          //Thread::clock is reset at every synchronize(); epoch + clock is monotonic
   s64 busFreeAt = 0;           //when the last posted write leaves the bus

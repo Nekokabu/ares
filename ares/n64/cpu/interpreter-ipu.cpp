@@ -124,6 +124,11 @@ auto CPU::CACHE(u8 operation, cr64& rs, s16 imm) -> void {
     debug(unusual, "[CPU] CACHE access to non-cacheable address ", hex(access.vaddr, 8L), " at PC ", hex(PC, 16L));
   }
 
+  //does it invalidate a data cache line that is valid (cpu_timing v24)
+  bool invalidates = false;
+  if(operation == 0x01) invalidates = dcache.line(access.vaddr).valid();
+  if(operation == 0x11 || operation == 0x15) invalidates = dcache.line(access.vaddr).hit(access.paddr);
+
   switch(operation) {
 
   case 0x00: {  //icache index invalidate
@@ -242,12 +247,20 @@ auto CPU::CACHE(u8 operation, cr64& rs, s16 imm) -> void {
   }
 
   }
-  //a data cache operation costs 5 cycles, an instruction cache operation 6; one that writes a dirty line
-  //back waits until the line has left the bus (cpu_timing v20: sw; cache Hit_Write_Back_D costs 13.9
-  //cycles more than two nops)
-  u32 extra = operation == 0x14 ? 1 : (operation & 3) == 0 ? 5 : 4;  //Fill_I: the fill and one cycle (v22: 44.4)
-  if(wbPending) { busWait(); postWriteBack(); busWait(); extra -= WriteBufferCycles; }
-  step(extra * 2);
+  //a data cache operation costs 5 cycles, 7 when it invalidates a line that was valid, 11 when it writes a dirty
+  //line back; an instruction cache operation 6 (cpu_timing v20, v24). The line written back is posted and the CPU
+  //goes on; only when the line before it has not left the bus yet does the operation wait for that, and for the
+  //system clock's next edge (v24: 512 dirty lines one behind the other take 21.3 cycles each in one row of RDRAM,
+  //31.75 each in another row every time; one dirty line in four or eight takes 11 whatever the row)
+  u32 extra = operation == 0x14 ? 1 : (operation & 3) == 0 ? 5 : invalidates ? 6 : 4;  //Fill_I: the fill and one cycle (v22: 44.4)
+  if(wbPending) {
+    //three of the cycles were charged when the line entered the write buffer
+    if(s64 wait = busFreeAt + WriteBufferCycles * 2 - busNow(); wait > 0) { step((u32)wait); busAlign(); }
+    step((CacheWriteBackCycles - WriteBufferCycles) * 2);
+    postWriteBack();
+  } else {
+    step(extra * 2);
+  }
 }
 
 auto CPU::DADD(r64& rd, cr64& rs, cr64& rt) -> void {
