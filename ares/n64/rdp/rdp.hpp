@@ -84,7 +84,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
   enum : u32 { ContendDma, ContendCpu };  //who took the bus: an SP DMA, a CPU transfer
   auto contendScale(u32 kind) -> f64;
   auto viPictureFactor() -> f64;
-  auto timingVi(f64 cost) -> f64;
+  auto timingVi(f64 cost, f64 share = 1.0) -> f64;
   auto timingLoad(f64 cost) -> f64;
   enum : u32 { CpuDataFill, CpuInstructionFill, CpuWriteBack, CpuUncachedWrite, CpuUncachedRead, CpuRegisterRead };
   auto timingCpu(u32 kind, f64 clocks, u32 address) -> f64;
@@ -149,6 +149,11 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //task shorter than 0.89 VI never sees one. Inside the picture every VI part is this much larger, outside it is gone
     //(task_timing v26: with 1.16 the replays of six tasks keep their measured time).
     f64    viPicture = 1.16;
+    //A fill span, which writes 64 bits a clock, loses more to the VI than the other spans: two screen clears (320x240,
+    //16 bit) with the RDP alone take 38980 ticks of Count with the VI off and 45410 with it on in the mode of Beetle
+    //Adventure Racing (AA mode 0/1, 320x16-bit): +16.5%, against +14.1% with the common factor (task_timing v51, eight
+    //runs of four lists, 45590 to 45820 at the end of the second clear; 44796 before, 45642 with this).
+    f64    viFill = 1.17;          //the VI's part of a fill span, times this (AA modes 0 / 1)
     f64    viWidthScale = 1.77;    //AA 0/1: the factor over 1 grows by this per 640 bytes of line above 640: (1.324-1)/(1.117-1) = 1 + 1.77*(1280/640-1)
     //the per-transfer losses below grow with the VI factor, each kind of transfer by its own amount: loss x (1 + (factor - 1) x scale).
     //rdp_timing v56 (SP DMA and CPU loads beside four game lists, VI off and in the title's mode, the VI checked to be

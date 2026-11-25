@@ -55,7 +55,7 @@ auto RDP::timingReset() -> void {
   timing.contentionPlain = t.contentionPlain;
   timing.spanPenalty = t.spanPenalty;
   timing.contendCpu = t.contendCpu; timing.contendCpuI = t.contendCpuI; timing.contendCpuW = t.contendCpuW; timing.contendCpuU = t.contendCpuU; timing.contendCpuR = t.contendCpuR;
-  timing.viFactorAA3 = t.viFactorAA3; timing.viFactorAA2 = t.viFactorAA2; timing.viFactorAA0 = t.viFactorAA0;
+  timing.viFactorAA3 = t.viFactorAA3; timing.viFactorAA2 = t.viFactorAA2; timing.viFactorAA0 = t.viFactorAA0; timing.viFill = t.viFill;
   timing.viWidthScale = t.viWidthScale;
   timing.viContendDma = t.viContendDma; timing.viContendDmaAA2 = t.viContendDmaAA2; timing.viContendCpu = t.viContendCpu; timing.viContendCpuAA2 = t.viContendCpuAA2;
   timing.contendRegister = t.contendRegister; timing.contendRegisterVi = t.contendRegisterVi; timing.dmaColor = t.dmaColor; timing.dmaDepth = t.dmaDepth; timing.dmaVi = t.dmaVi; timing.dmaViWrite = t.dmaViWrite; timing.dmaViUnit = t.dmaViUnit;
@@ -231,9 +231,9 @@ auto RDP::viModeFactor() -> f64 {
 
 //a span or a load in AA modes 0 / 1 / 3: priced as if the VI read the picture all the time; the part it adds is kept
 //apart (timing.pendingVi) and not spent while the VI is outside the picture (timingStep)
-auto RDP::timingVi(f64 cost) -> f64 {
+auto RDP::timingVi(f64 cost, f64 share) -> f64 {
   if(vi.io.antialias == 2) return cost;  //AA mode 2: on the whole list (timingAdd)
-  f64 part = cost * (viPictureFactor() - 1.0);
+  f64 part = cost * (viPictureFactor() - 1.0) * share;
   timing.viPart += part;
   return cost + part;
 }
@@ -420,7 +420,7 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
   //other bus masters (CPU, RSP, VI) lengthen every span: measured as a factor on the span
   f64 pipe = pixels * timing.pipeCycles;
   if(cost < pipe) cost = pipe;
-  cost = timingVi(cost * timingScale(timing.memoryBound));
+  cost = timingVi(cost * timingScale(timing.memoryBound), timing.cycleType == 3 && vi.io.antialias < 2 ? timing.viFill : 1.0);
   if(timing.memoryBound) {
     cost += timing.spanPenalty;
     //with the pixels outside the scissor charged (timingTriangle), the per-span prices can follow the
