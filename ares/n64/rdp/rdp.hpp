@@ -317,10 +317,17 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //one record up to 256 clocks of work.
     //(Not in the model: the console's pointer stands 23-32 words further on, the commands already
     //fetched behind the one in work; rdp_timing v71, task_timing v50.)
+    //A delay by another bus master (timingDelay) holds up the command in work, not the end of the queue:
+    //beside a running RSP the two screen clears at the start of a frame take 10% longer on the console
+    //than with the RDP alone, and they did not in the model, which had the RSP's transfers delay whatever
+    //was queued last, 8 KiB of commands later (task_timing v51). So the records count the commands' own
+    //work ('before' and 'after' leave the delays out) and are compared with the completed work less the
+    //delays so far.
     struct Range { u32 start, end; u64 before, after; bool fresh; };
     Range  ranges[4096];
     u32    rangeHead, rangeCount;
     u32    rangeCursor;            //the address of the next command of the range in work
+    u64    delayed;                //the delays by other bus masters so far (part of submitted and of completed)
     bool   rangeFresh;             //the next command begins at a new DPC_START
     u64    rangeFreshBefore;       //the work submitted before the last range that began at a new DPC_START
     bool   depthSeen, depthLast;   //a primitive of this frame / of the previous one used the depth buffer (for the SP DMA's placement)

@@ -180,6 +180,7 @@ auto RDP::timingDelay(f64 cycles) -> void {
   timing.accumulated -= work;
   timing.submitted += work;
   timing.pending += work;
+  timing.delayed += work;
   for(u32 n : range(timing.syncQueued)) timing.syncTargets[n] += work;
 }
 
@@ -825,9 +826,9 @@ auto RDP::timingComplete() -> void {
 auto RDP::timingCommand(const u64* ops, u32 length) -> void {
   if(!timing.enable) return;
   auto& t = timing;
-  u64 before = t.submitted;
+  u64 before = t.submitted - t.delayed;
   timingWork(ops, length);
-  u64 after = t.submitted;
+  u64 after = t.submitted - t.delayed;
 
   //the fetch pointer (see Timing::ranges): one record per command, or per run of short commands
   u32 start = t.rangeCursor;

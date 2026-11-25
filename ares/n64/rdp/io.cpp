@@ -19,7 +19,7 @@ auto RDP::readWord(u32 address, Thread& thread) -> u32 {
     data.bit(0,23) = command.current;
     if(timing.enable && timing.pending) {
       auto& t = timing;
-      while(t.rangeCount > 1 && t.ranges[t.rangeHead].after <= t.completed) { t.rangeHead = (t.rangeHead + 1) & 4095; t.rangeCount--; }
+      while(t.rangeCount > 1 && t.ranges[t.rangeHead].after + t.delayed <= t.completed) { t.rangeHead = (t.rangeHead + 1) & 4095; t.rangeCount--; }
       if(t.rangeCount) {
         //the command in work has been fetched whole
         data.bit(0,23) = t.ranges[t.rangeHead].end & ~7;
@@ -48,7 +48,7 @@ auto RDP::readWord(u32 address, Thread& thread) -> u32 {
     //(the ranges are queued in the order of their work, so the last one that began at a new DPC_START decides.
     //Looking through all of them at every read made a microcode that polls this register and never reads
     //DPC_CURRENT, libdragon's, run at a twentieth of the speed)
-    if(timing.enable && timing.pending && timing.rangeFreshBefore > timing.completed) data.bit(10) = 1;
+    if(timing.enable && timing.pending && timing.rangeFreshBefore + timing.delayed > timing.completed) data.bit(10) = 1;
     if(&thread == &cpu) cpu.forceSynchronize();
   }
 
