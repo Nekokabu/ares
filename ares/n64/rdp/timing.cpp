@@ -141,7 +141,14 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
     u32 megabyte = address >> 20;
     bool same = cpu.busSame;  //CPU::busRowUse()
     f64 lineSize = kind == CpuInstructionFill ? 0.0 : -timing.cpuLineSize;
-    f64 otherRow = same ? 0.0 : timing.cpuOtherRow * (1.0 + (scale - 1.0) * timing.cpuOtherRowVi);
+    //The fixed amount of the dear fill is lost only while the RDP has a triangle or a rectangle in work. Beside a texture
+    //load, a sync or a state command the dear fill costs 2.3 to 2.6 clocks, no more than the cheap one (task_timing v59:
+    //the time of every command of three Beetle Adventure Racing lists with one and with four dear data fills between
+    //the reads of DPC_CURRENT; triangles lose 9.1 to 10.0 clocks a fill whatever their size, and the stretches between
+    //two triangles lose in proportion to the drawing in them: 86% drawing +20.6%, 42% +9.8%, 14% +7.3%, where the
+    //uniform charge gave +20 to +22% for all three. The lists as a whole then lose 7.0 to 7.5 ticks of Count a fill
+    //for the console's 6.7 to 7.4; 7.6 to 8.1 before).
+    f64 otherRow = same || !timingDrawing() ? 0.0 : timing.cpuOtherRow * (1.0 + (scale - 1.0) * timing.cpuOtherRowVi);
     u32 placeKind = same ? CpuInstructionFill : CpuDataFill;
     if(megabyte == (timing.colorAddress & 0xffffff) >> 20) place = timing.cpuColor[placeKind];
     else if((timing.depthSeen || timing.depthLast) && megabyte == (timing.depthAddress & 0xffffff) >> 20) place = timing.cpuDepth[placeKind];
@@ -168,6 +175,14 @@ auto RDP::timingLoss(f64 cost, f64 data, f64 instruction) -> void {
   timing.lossData += cost * data;
   timing.lossInstruction += cost * instruction;
   timing.lossWork += cost;
+}
+
+//is the command the RDP has in work a triangle or a rectangle? (the oldest unfinished record of the fetch pointer;
+//true when there is none, as after a state load)
+auto RDP::timingDrawing() -> bool {
+  auto& t = timing;
+  while(t.rangeCount > 1 && t.ranges[t.rangeHead].after + t.delayed <= t.completed) { t.rangeHead = (t.rangeHead + 1) & 4095; t.rangeCount--; }
+  return t.rangeCount ? t.ranges[t.rangeHead].drawing : true;
 }
 
 //another bus master held RDRAM for 'cycles' RDP clocks while the RDP had work in flight:
@@ -843,9 +858,11 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
   if(end > command.end) end = command.end;
   t.rangeCursor = end;
   bool fresh = t.rangeFresh;
+  u32 code = ops[0] >> 56 & 0x3f;
+  bool drawing = (code >= 0x08 && code <= 0x0f) || code == 0x24 || code == 0x25 || code == 0x36;
   if(t.rangeCount && !fresh) {
     auto& last = t.ranges[(t.rangeHead + t.rangeCount - 1) & 4095];
-    if(last.end == start && last.after == before && (last.after - last.before) + (after - before) <= 256) {
+    if(last.drawing == drawing && last.end == start && last.after == before && (last.after - last.before) + (after - before) <= 256) {
       last.end = end;
       last.after = after;
       return;
@@ -853,7 +870,7 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
   }
   if(fresh) { t.rangeFreshBefore = before; t.rangeFresh = 0; }
   if(t.rangeCount == 4096) { t.rangeHead = (t.rangeHead + 1) & 4095; t.rangeCount--; }
-  t.ranges[(t.rangeHead + t.rangeCount) & 4095] = {start, end, before, after, fresh};
+  t.ranges[(t.rangeHead + t.rangeCount) & 4095] = {start, end, before, after, fresh, drawing};
   t.rangeCount++;
 }
 

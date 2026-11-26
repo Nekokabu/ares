@@ -96,6 +96,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
   auto timingPlacement(s32 row) -> f64;
   auto timingAudio(u32 address) -> void;
   auto timingDelay(f64 cycles) -> void;
+  auto timingDrawing() -> bool;
 
   //serialization.cpp
   auto serialize(serializer&) -> void;
@@ -339,7 +340,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //was queued last, 8 KiB of commands later (task_timing v51). So the records count the commands' own
     //work ('before' and 'after' leave the delays out) and are compared with the completed work less the
     //delays so far.
-    struct Range { u32 start, end; u64 before, after; bool fresh; };
+    struct Range { u32 start, end; u64 before, after; bool fresh; bool drawing; };  //drawing: a triangle or a rectangle (timingDrawing)
     Range  ranges[4096];
     u32    rangeHead, rangeCount;
     u32    rangeCursor;            //the address of the next command of the range in work
