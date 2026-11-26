@@ -142,19 +142,28 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
     bool same = cpu.busSame;  //CPU::busRowUse()
     f64 lineSize = kind == CpuInstructionFill ? 0.0 : -timing.cpuLineSize;
     //The fixed amount of the dear fill is lost only while the RDP has a triangle or a rectangle in work. Beside a texture
-    //load, a sync or a state command the dear fill costs 2.3 to 2.6 clocks, no more than the cheap one (task_timing v59:
+    //load, a sync or a state command the dear fill costs 2.3 to 2.6 clocks in all (task_timing v59:
     //the time of every command of three Beetle Adventure Racing lists with one and with four dear data fills between
     //the reads of DPC_CURRENT; triangles lose 9.1 to 10.0 clocks a fill whatever their size, and the stretches between
     //two triangles lose in proportion to the drawing in them: 86% drawing +20.6%, 42% +9.8%, 14% +7.3%, where the
     //uniform charge gave +20 to +22% for all three. The lists as a whole then lose 7.0 to 7.5 ticks of Count a fill
     //for the console's 6.7 to 7.4; 7.6 to 8.1 before).
-    f64 otherRow = same || !timingDrawing() ? 0.0 : timing.cpuOtherRow * (1.0 + (scale - 1.0) * timing.cpuOtherRowVi);
+    //task_timing v60, the same with fills in line order (127 of 128 in the row of the one before): beside the stretches
+    //between two triangles that are 14% / 42% / 86% drawing the RDP loses +0.6% / +3.6% / +11.7% with one fill a round
+    //and +2.0% / +6.0% / +16.2% with four, where the frame's average gave +11 to +13% and +17 to +20% for all three:
+    //a data fill in the same row costs nothing beside a load, a sync or a state command. With the VI on it costs
+    //1.8 clocks there (+5.7% / +7.7% / +14.7%). The fill in another row comes to 2.3 clocks (v59 and v60: +6.8% / +9.9%).
+    //Instruction fills and write-backs beside such commands are not measured yet and keep the frame's average.
+    bool drawing = timingDrawing();
+    f64 base = timing.cpuLossInstruction;
+    f64 otherRow = same ? 0.0 : (drawing ? timing.cpuOtherRow : timing.cpuOtherRowIdle) * (1.0 + (scale - 1.0) * timing.cpuOtherRowVi);
+    if(!drawing && kind == CpuDataFill) { base = timing.cpuIdleVi * (scale - 1.0) / scale; lineSize = 0.0; }
     u32 placeKind = same ? CpuInstructionFill : CpuDataFill;
     if(megabyte == (timing.colorAddress & 0xffffff) >> 20) place = timing.cpuColor[placeKind];
     else if((timing.depthSeen || timing.depthLast) && megabyte == (timing.depthAddress & 0xffffff) >> 20) place = timing.cpuDepth[placeKind];
     else if(!command.source && megabyte == (u32)command.current >> 20) place = timing.cpuList[placeKind];
     if(vi.picture() && megabyte == ((u32)vi.io.dramAddress & 0xffffff) >> 20) extra = (vi.io.antialias < 2 ? timing.cpuVi[placeKind] : timing.cpuViAA2[placeKind]) * timing.viPicture;
-    return (timing.cpuLossInstruction + lineSize + place + task) * scale + otherRow + extra;
+    return (base + lineSize + place + task) * scale + otherRow + extra;
   }
   if(kind < CpuUncachedWrite && address < 0x0080'0000) {
     u32 megabyte = address >> 20;

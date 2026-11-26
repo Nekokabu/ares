@@ -201,6 +201,10 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    contendCpuU = 2.6;      //an uncached CPU write
     f64    cpuLineSize = 0.3;      //a 16-byte data line costs that much less than a 32-byte instruction line
     f64    cpuOtherRow = 4.5, cpuOtherRowVi = 0.6;  //a fill in another row: + 4.5 clocks x (1 + (scale of the CPU transfers - 1) x 0.6) (task_timing v33)
+    //while the command in work is not a triangle or a rectangle (a texture load, a sync, a state command): a data cache
+    //line fill in the row used last costs the RDP nothing with the VI off and 1.8 clocks with it on (5.0 x (scale - 1)),
+    //one in another row 2.3 clocks more (task_timing v59 / v60)
+    f64    cpuOtherRowIdle = 2.3, cpuIdleVi = 5.0;
     f64    cpuTask = 0.6;          //a cache line transfer while the RSP runs: + 0.6 clocks (x the scale) (task_timing v30 to v35: beside the task against beside the RDP alone)
     f64    contendCpuR = 5.9;      //an uncached CPU read of an RDRAM word (task_timing v29: 6.9 to 7.9 clocks beside a task in the 320x240 mode)
     //added by where the transfer is, for a data fill / an instruction fill / a write-back: the megabyte of the command
