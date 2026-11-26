@@ -55,7 +55,7 @@ auto RDP::timingReset() -> void {
   timing.contentionPlain = t.contentionPlain;
   timing.spanPenalty = t.spanPenalty;
   timing.contendCpu = t.contendCpu; timing.contendCpuI = t.contendCpuI; timing.contendCpuW = t.contendCpuW; timing.contendCpuU = t.contendCpuU; timing.contendCpuR = t.contendCpuR;
-  timing.viFactorAA3 = t.viFactorAA3; timing.viFactorAA2 = t.viFactorAA2; timing.viFactorAA0 = t.viFactorAA0; timing.viFill = t.viFill;
+  timing.viFactorAA3 = t.viFactorAA3; timing.viFactorAA2 = t.viFactorAA2; timing.viFactorAA0 = t.viFactorAA0; timing.viFill = t.viFill; timing.viSpanColour = t.viSpanColour; timing.viSpanDepth = t.viSpanDepth;
   timing.viWidthScale = t.viWidthScale;
   timing.viContendDma = t.viContendDma; timing.viContendDmaAA2 = t.viContendDmaAA2; timing.viContendCpu = t.viContendCpu; timing.viContendCpuAA2 = t.viContendCpuAA2;
   timing.contendRegister = t.contendRegister; timing.contendRegisterVi = t.contendRegisterVi; timing.dmaColor = t.dmaColor; timing.dmaDepth = t.dmaDepth; timing.dmaVi = t.dmaVi; timing.dmaViWrite = t.dmaViWrite; timing.dmaViUnit = t.dmaViUnit;
@@ -420,7 +420,14 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
   //other bus masters (CPU, RSP, VI) lengthen every span: measured as a factor on the span
   f64 pipe = pixels * timing.pipeCycles;
   if(cost < pipe) cost = pipe;
-  cost = timingVi(cost * timingScale(timing.memoryBound), timing.cycleType == 3 && vi.io.antialias < 2 ? timing.viFill : 1.0);
+  //the VI's part of this span (see Timing::viFill, viSpanColour)
+  f64 share = timing.cycleType == 3 && vi.io.antialias < 2 ? timing.viFill : 1.0;
+  if(vi.active() && vi.io.antialias < 2) {
+    u32 megabyte = ((u32)vi.io.dramAddress & 0xffffff) >> 20;
+    if((timing.colorAddress & 0xffffff) >> 20 == megabyte) share += timing.viSpanColour;
+    if(timing.cycleType < 2 && (timing.zCompare || timing.zUpdate) && (timing.depthAddress & 0xffffff) >> 20 == megabyte) share += timing.viSpanDepth;
+  }
+  cost = timingVi(cost * timingScale(timing.memoryBound), share);
   if(timing.memoryBound) {
     cost += timing.spanPenalty;
     //with the pixels outside the scissor charged (timingTriangle), the per-span prices can follow the

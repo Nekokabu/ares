@@ -154,6 +154,17 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //Adventure Racing (AA mode 0/1, 320x16-bit): +16.5%, against +14.1% with the common factor (task_timing v51, eight
     //runs of four lists, 45590 to 45820 at the end of the second clear; 44796 before, 45642 with this).
     f64    viFill = 1.17;          //the VI's part of a fill span, times this (AA modes 0 / 1)
+    //A span costs more of the VI's time when the VI shows the megabyte it works in (task_timing v53: four lists of
+    //Donkey Kong 64 with the RDP alone and the VI showing different places; the time of each long command with the VI
+    //on over that with it off, in the picture). With the VI showing a megabyte the list does not use, the depth-buffered
+    //triangles take 1.133 to 1.144 times as long (the common factor: 1.136), a fill 1.160. With it showing the megabyte
+    //of the colour image - the buffer drawn into, the other frame buffer or no buffer at all, the same - 1.161 to 1.194
+    //and the triangles without depth 1.128 -> 1.170, 1.094 -> 1.148: +0.044 of the span's time, 0.32 of the VI's
+    //part. With it showing the megabyte of the depth buffer, the spans that use depth +0.039 (0.29), the others
+    //nothing, and the fill that clears the depth buffer 1.206. Donkey Kong 64 has both frame buffers in megabyte 0;
+    //Beetle Adventure Racing draws in megabyte 1 or 2 while the VI shows the other (1.135 to 1.146 there, v51).
+    f64    viSpanColour = 0.32;    //added to the VI's part of a span whose colour image is in the megabyte the VI shows (AA modes 0 / 1)
+    f64    viSpanDepth = 0.29;     //and of a span that reads or writes the depth buffer, when that is in the megabyte the VI shows
     f64    viWidthScale = 1.77;    //AA 0/1: the factor over 1 grows by this per 640 bytes of line above 640: (1.324-1)/(1.117-1) = 1 + 1.77*(1280/640-1)
     //the per-transfer losses below grow with the VI factor, each kind of transfer by its own amount: loss x (1 + (factor - 1) x scale).
     //rdp_timing v56 (SP DMA and CPU loads beside four game lists, VI off and in the title's mode, the VI checked to be
