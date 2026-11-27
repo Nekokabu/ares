@@ -153,11 +153,16 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
     //and +2.0% / +6.0% / +16.2% with four, where the frame's average gave +11 to +13% and +17 to +20% for all three:
     //a data fill in the same row costs nothing beside a load, a sync or a state command. With the VI on it costs
     //1.8 clocks there (+5.7% / +7.7% / +14.7%). The fill in another row comes to 2.3 clocks (v59 and v60: +6.8% / +9.9%).
-    //Instruction fills and write-backs beside such commands are not measured yet and keep the frame's average.
+    //task_timing v61, instruction fills (calls into a field of 32-byte lines): the same three kinds of stretch lose
+    //+2.2% / +3.2% / +7.3% to one fill a round in line order, +6.1% / +8.4% / +13.2% to one in another row every time
+    //and +6.7% / +7.0% / +10.3% in line order with the VI on: beside a load, a sync or a state command an instruction
+    //fill costs 0.7 clocks in the same row, 3.9 in another and 4.4 in the same row with the VI on (a triangle: 5.5, 9.7
+    //and 7.3). Write-backs beside such commands are not measured yet and keep the frame's average.
     bool drawing = timingDrawing();
+    u32 fill = kind == CpuInstructionFill;
     f64 base = timing.cpuLossInstruction;
-    f64 otherRow = same ? 0.0 : (drawing ? timing.cpuOtherRow : timing.cpuOtherRowIdle) * (1.0 + (scale - 1.0) * timing.cpuOtherRowVi);
-    if(!drawing && kind == CpuDataFill) { base = timing.cpuIdleVi * (scale - 1.0) / scale; lineSize = 0.0; }
+    f64 otherRow = same ? 0.0 : (drawing ? timing.cpuOtherRow : timing.cpuOtherRowIdle[fill]) * (1.0 + (scale - 1.0) * timing.cpuOtherRowVi);
+    if(!drawing) { base = (timing.cpuIdle[fill] + timing.cpuIdleVi[fill] * (scale - 1.0)) / scale; lineSize = 0.0; }
     u32 placeKind = same ? CpuInstructionFill : CpuDataFill;
     if(megabyte == (timing.colorAddress & 0xffffff) >> 20) place = timing.cpuColor[placeKind];
     else if((timing.depthSeen || timing.depthLast) && megabyte == (timing.depthAddress & 0xffffff) >> 20) place = timing.cpuDepth[placeKind];
