@@ -186,7 +186,10 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    dmaColor = 4.7, dmaDepth = 4.3;
     f64    dmaVi = 3.0, dmaViWrite = 1.9, dmaViUnit = 0.063, dmaViGap = 3.0, dmaViGapWrite = 1.9;
     f64    dmaViAA2 = 1.5, dmaViUnitAA2 = 0.023, dmaViGapAA2 = 1.1;
-    f64    viContendDma = 1.94, viContendDmaAA2 = 3.2;
+    //viContendDma: 1.1 from task_timing v67 (the RSP task of three Beetle Adventure Racing lists beside the RDP, per
+    //command: with the VI on the RDP takes 1.147 times as long while the RSP runs, with it off 1.112; 1.94 gave 1.161
+    //and 1.114). AA mode 2 is not measured again.
+    f64    viContendDma = 1.1, viContendDmaAA2 = 3.2;
     f64    viContendCpu = 2.75, viContendCpuAA2 = 4.2;  //instruction fills as well: x1.33 to 1.38 / x1.10 to 1.14 with the VI showing another megabyte (rdp_timing v59)
     //RDP clocks lost to each transfer of another bus master while it has work in flight (real clocks, not scaled by
     //'calibration'). The CPU's four are rdp_timing v42 (the CPU loading the bus beside nine replayed game lists, VI off)
