@@ -216,11 +216,16 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //The values before (0, 6.5, 2.3; task_timing v59 and v60) came from a loop that read DPC_CURRENT every round with
     //the fill straight behind the read. task_timing v71: there the fill costs 0.9 clocks beside such commands, with 12
     //nops between the read and the fill 3.6, with the nops behind the fill 4.2.
-    //[1] (task_timing v61, a loop of that kind) is not measured again yet.
-    f64    cpuIdle[2] = {2.1, 0.7}, cpuIdleVi[2] = {10.6, 13.0}, cpuOtherRowIdle[2] = {3.9, 3.2};
+    //[1], task_timing v73, the same way with one instruction line a round: 1.7 to 2.4 clocks for the next line and
+    //6.5 to 7.1 for a line 8 KiB on; with the game's VI 3.9 to 4.5 and 9.6 to 10.3 (before: 0.7, 13.0, 3.2 from
+    //task_timing v61, a loop of the first kind).
+    f64    cpuIdle[2] = {2.1, 2.1}, cpuIdleVi[2] = {10.6, 5.6}, cpuOtherRowIdle[2] = {3.9, 4.6};
     //a data cache line written back before the fill that takes its place: beside a triangle or a rectangle 1.4 clocks
     //more than the frame's average gives (scaled with the VI), beside any other command 6.2 clocks more (task_timing v62)
-    f64    cpuWriteBack = 1.4, cpuWriteBackIdle = 6.2;
+    //task_timing v73: a store a round to a line not in the cache (a fill, and 512 rounds later the write-back) beside
+    //the lists without triangles and rectangles, the loop touching the bus for the store only: 6.9 to 7.5 clocks a
+    //round, where 6.2 for the write-back (task_timing v62, a loop that read DPC_CURRENT every round) gave 12.3 to 13.4
+    f64    cpuWriteBack = 1.4, cpuWriteBackIdle = 0.7;
     f64    cpuTask = 0.6;          //a cache line transfer while the RSP runs: + 0.6 clocks (x the scale) (task_timing v30 to v35: beside the task against beside the RDP alone)
     f64    contendCpuR = 5.9;      //an uncached CPU read of an RDRAM word (task_timing v29: 6.9 to 7.9 clocks beside a task in the 320x240 mode)
     //added by where the transfer is, for a data fill / an instruction fill / a write-back: the megabyte of the command
