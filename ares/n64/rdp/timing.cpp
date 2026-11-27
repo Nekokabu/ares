@@ -160,7 +160,13 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
     //and 7.3). Write-backs beside such commands are not measured yet and keep the frame's average.
     bool drawing = timingDrawing();
     u32 fill = kind == CpuInstructionFill;
-    f64 base = timing.cpuLossInstruction;
+    //task_timing v72 to v75 (console; the RDP alone beside a loop that touches the bus for the fill only): beside the
+    //drawing of eight lists of two games a fill costs the RDP nearly the same. Whole list less the part beside the
+    //loads and state commands, data fill in the row used last, with the games' VI: Beetle Adventure Racing 8.0, 8.4,
+    //7.8, 7.7 clocks (two frames of the first scene, one of the fourth, one heavy one), Donkey Kong 64 8.0, 8.0, 7.7,
+    //8.4; with the VI off 5.2 to 5.8 and 5.3 to 5.5. The frame's average of the table (rdp_timing v60 to v73, loads in
+    //a steady rhythm) put Donkey Kong 64 a clock and a half below Beetle Adventure Racing. One value for all drawing.
+    f64 base = timing.cpuDrawBase;
     f64 otherRow = same ? 0.0 : (drawing ? timing.cpuOtherRow : timing.cpuOtherRowIdle[fill]) * (1.0 + (scale - 1.0) * timing.cpuOtherRowVi);
     if(!drawing) { base = (timing.cpuIdle[fill] + timing.cpuIdleVi[fill] * (scale - 1.0)) / scale; lineSize = 0.0; }
     u32 placeKind = same ? CpuInstructionFill : CpuDataFill;
