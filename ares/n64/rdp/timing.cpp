@@ -432,7 +432,11 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
       //a wider one. A wider span is rarely hidden as a whole, but its failing pixels still save part of the writes:
       //a quarter of the difference at 16 pixels, half at 32 and three quarters from 64 on (rdp_timing v50: 512
       //overlapping triangles at one depth, 3-74% of their pixels failing).
-      if(w <= (s32)timing.zFailWidth) cost += (fail - pass - (stride > 640 ? 6.0 : 4.0)) * zHidden;
+      //A wide span that the depth shadow shows to fail as a whole does cost what the table of failing spans says:
+      //the triangles with such spans of 17 pixels and more in twelve game lists (task_timing v56 to v58, every command
+      //timed on the console: 508 triangles, 2679 such spans) took 9.3% less than the rule for wide spans below gave,
+      //24 clocks a span; with the failing table 0.3%.
+      if(w <= (s32)timing.zFailWidth || (zKnown && zPassed == 0)) cost += (fail - pass - (stride > 640 ? 6.0 : 4.0)) * zHidden;
       else {
         f64 g = w >= 64 ? 0.75 : w >= 32 ? 0.5 + 0.25 * (w - 32) / 32.0 : 0.25 + 0.25 * (w - 16) / 16.0;
         cost += (fail - pass) * g * (1.0 - zShare);
@@ -453,7 +457,7 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
         if(w <= 32) return a16 + (a32 - a16) * (w - 16) / 16.0;
         return a32 + (a64 - a32) * (w - 32) / 32.0;  //and on at the 32-64 slope
       };
-      f64 f = w <= (s32)timing.zFailWidth ? 1.0 - zHidden : 1.0;
+      f64 f = w <= (s32)timing.zFailWidth || (zKnown && zPassed == 0) ? 1.0 - zHidden : 1.0;  //a wide span failing as a whole: as above
       cost += lerp(23.0, 23.2, 28.0, 35.1, 49.2, 79.8) * f + lerp(7.6, 5.4, 6.7, 7.8, 12.6, 13.7) * (1.0 - f);
       compareBlend = true;
     } else {
