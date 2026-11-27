@@ -180,7 +180,15 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
   //what the RDP did in the last finished frame decides what a transfer in an unused megabyte costs it (timingLoss)
   if(kind == CpuInstructionFill) clocks = timing.cpuLossInstruction;
   else clocks = clocks * timing.cpuLossData / timing.contendCpu;
-  return (clocks + place + task) * scale + extra;
+  //task_timing v62 (console): a data fill in line order whose line is written to, so that 512 fills later it leaves
+  //the cache by a write-back: a round has one write-back and one fill. The pair costs the RDP 14.9 to 16.3 clocks
+  //beside a triangle (19.6 to 21.2 with the VI on) and 13.5 (19.3) beside the stretches that are 14% drawing, where
+  //the fill alone costs nothing: the write-back is not absorbed by a load, a sync or a state command as the fill is.
+  //The frame's average gave 14.2 to 14.9 (18.0 to 19.1) and 7.1 (12.4); with the amounts below 15.5 to 16.4 (19.9 to
+  //20.9) and 12.9 (17.6).
+  f64 writeBack = 0.0, writeBackIdle = 0.0;
+  if(kind == CpuWriteBack) { if(timingDrawing()) writeBack = timing.cpuWriteBack; else writeBackIdle = timing.cpuWriteBackIdle; }
+  return (clocks + writeBack + place + task) * scale + extra + writeBackIdle;
 }
 
 //'cost' clocks of work during which a CPU data / instruction cache line fill costs the RDP 'data' / 'instruction'

@@ -206,6 +206,9 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //cpuIdleVi x (scale - 1) more with it on (1.8 / 3.7 in the games' modes), in another row cpuOtherRowIdle more
     //(task_timing v59 to v61)
     f64    cpuIdle[2] = {0.0, 0.7}, cpuIdleVi[2] = {6.5, 13.0}, cpuOtherRowIdle[2] = {2.3, 3.2};
+    //a data cache line written back before the fill that takes its place: beside a triangle or a rectangle 1.4 clocks
+    //more than the frame's average gives (scaled with the VI), beside any other command 6.2 clocks more (task_timing v62)
+    f64    cpuWriteBack = 1.4, cpuWriteBackIdle = 6.2;
     f64    cpuTask = 0.6;          //a cache line transfer while the RSP runs: + 0.6 clocks (x the scale) (task_timing v30 to v35: beside the task against beside the RDP alone)
     f64    contendCpuR = 5.9;      //an uncached CPU read of an RDRAM word (task_timing v29: 6.9 to 7.9 clocks beside a task in the 320x240 mode)
     //added by where the transfer is, for a data fill / an instruction fill / a write-back: the megabyte of the command
