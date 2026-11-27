@@ -208,6 +208,20 @@ auto CPU::rdpBusyStall(u32 cycles, f64 rdpClocks, u32 kind, u32 address) -> u32 
   if(rdp.timing.enable && rdp.timing.pending && !rdp.command.freeze) {
     rdp.timingDelay(rdp.timingCpu(kind, rdpClocks, address));  //and the RDP loses the bus for the transfer
     total += cycles;
+    if(kind == RDP::CpuDataFill && address < 0x0080'0000) {  //in a megabyte the RDP or the VI uses the fill waits longer
+      auto& t = rdp.timing;
+      u32 megabyte = address >> 20;
+      bool picture = vi.picture();
+      f64 place = 0.0;
+      if(megabyte == (t.colorAddress & 0xffffff) >> 20) place = PlaceStallColor[picture];
+      else if((t.depthSeen || t.depthLast) && megabyte == (t.depthAddress & 0xffffff) >> 20) place = PlaceStallDepth[picture];
+      else if(picture && megabyte == ((u32)vi.io.dramAddress & 0xffffff) >> 20) place = PlaceStallVi;
+      else if(!rdp.command.source && megabyte == (u32)rdp.command.current >> 20) place = PlaceStallList;
+      placeStallCarry += place;
+      u32 stall = (u32)placeStallCarry;
+      placeStallCarry -= stall;
+      total += stall;
+    }
   }
   return total;
 }

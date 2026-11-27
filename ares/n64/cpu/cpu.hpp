@@ -77,6 +77,19 @@ struct CPU : Thread {
   //apart or alternate between two places (6.8 / 5.7 in a single unbroken run), an instruction fill 3.9 / 6.5
   static constexpr f64 ViStallFill[2] = {3.9, 3.7}, ViStallIFill[2] = {5.6, 3.36};
   enum : u32 { ViStallWriteBack = 2, ViStallUncached = 6 };
+  //A data line fill beside the working RDP takes the CPU longer in a megabyte the RDP or the VI uses. task_timing v64
+  //and v65 (console): a loop that reads DPC_CURRENT and one data line of megabyte N a round, beside three Beetle
+  //Adventure Racing lists. A round takes 46.0 to 47.9 ticks of Count in a megabyte no one uses and, more than that,
+  //  colour buffer +2.8 ticks (VI off) / +3.7 (VI on), depth buffer +2.5 / +2.8 to +3.3,
+  //  what the VI shows +2.8 to +3.0, the display list in work +0.4 to +0.7,
+  //where the model had -0.2 to 0: with the same loop it made 5 to 13% more fills than the console in those megabytes.
+  //Checked with data not used for the values: task_timing v66 (megabyte 2, two fills a round in megabyte 3) and the
+  //whole-list times of v35 (a load loop without register reads, megabytes 1 to 3: +2.4 / +9.5 / +10.9% before,
+  //-1.1 / +3.3 / +5.4% now). Instruction fills and write-backs there are not measured. Cycles: [0] VI off, [1] VI in
+  //the picture.
+  static constexpr f64 PlaceStallColor[2] = {5.6, 7.5}, PlaceStallDepth[2] = {5.0, 6.2};
+  static constexpr f64 PlaceStallVi = 5.8, PlaceStallList = 1.0;
+  f64  placeStallCarry = 0.0;
   f64  viStallCycles = 0.0;  //the VI part of the stall for the transfer in progress
   u32  busRow[8] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};  //the row (address >> 11) the CPU used last in each megabyte
   bool busSame = true;       //the transfer in progress is in that row
