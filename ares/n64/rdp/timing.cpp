@@ -180,7 +180,14 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
       else if((timing.depthSeen || timing.depthLast) && megabyte == (timing.depthAddress & 0xffffff) >> 20) place = timing.cpuDepthIdle;
       if(extra > 0.0 && vi.io.antialias < 2) extra = timing.cpuViIdle * timing.viPicture;
     }
-    return (base + lineSize + place + task) * scale + otherRow + extra;
+    //task_timing v72 to v74 (console): beside a triangle or a rectangle a fill costs less than the frame's average of the
+    //table says. The RDP alone beside a loop that waits on the Cause register and touches the bus for the fill only;
+    //the loss a fill beside the drawing = what the whole list loses less what the list without its triangles and
+    //rectangles loses. Model - console: VI off +0.8 clocks (three lists; data fills in the row used last and in
+    //another row, instruction fills), with the game's VI +0.2 to +0.5 (four lists). The table (rdp_timing v60 to v73)
+    //was measured with loads in a steady rhythm, which cost more than loads at uneven intervals (task_timing v37).
+    f64 trim = drawing ? max(0.0, timing.cpuDrawTrim - timing.cpuDrawTrimVi * (scale - 1.0)) : 0.0;
+    return max(0.0, (base + lineSize + place + task) * scale + otherRow + extra - trim);
   }
   if(kind < CpuUncachedWrite && address < 0x0080'0000) {
     u32 megabyte = address >> 20;
