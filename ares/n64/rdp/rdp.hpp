@@ -207,9 +207,17 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    cpuOtherRow = 4.5, cpuOtherRowVi = 0.6;  //a fill in another row: + 4.5 clocks x (1 + (scale of the CPU transfers - 1) x 0.6) (task_timing v33)
     //while the command in work is not a triangle or a rectangle (a texture load, a sync, a state command), [0] a data,
     //[1] an instruction cache line fill: in the row used last it costs the RDP cpuIdle clocks with the VI off and
-    //cpuIdleVi x (scale - 1) more with it on (1.8 / 3.7 in the games' modes), in another row cpuOtherRowIdle more
-    //(task_timing v59 to v61)
-    f64    cpuIdle[2] = {0.0, 0.7}, cpuIdleVi[2] = {6.5, 13.0}, cpuOtherRowIdle[2] = {2.3, 3.2};
+    //cpuIdleVi x (scale - 1) more with it on, in another row cpuOtherRowIdle more.
+    //[0], task_timing v72: three Beetle Adventure Racing lists with every triangle and rectangle turned into No_Op
+    //words, the RDP alone beside a loop that waits on the Cause register and touches the bus for the fill only. The
+    //time of the list with the fills less the time without, by the number of fills: 1.7 to 2.3 clocks in the row
+    //used last and 5.4 to 6.3 in another row every time; with the game's VI 5.9 to 6.7 and 10.8 to 11.3 (with a pause
+    //of 0 to 63 rounds before every fill 1.5 to 1.8 and 5.4 to 5.8).
+    //The values before (0, 6.5, 2.3; task_timing v59 and v60) came from a loop that read DPC_CURRENT every round with
+    //the fill straight behind the read. task_timing v71: there the fill costs 0.9 clocks beside such commands, with 12
+    //nops between the read and the fill 3.6, with the nops behind the fill 4.2.
+    //[1] (task_timing v61, a loop of that kind) is not measured again yet.
+    f64    cpuIdle[2] = {2.1, 0.7}, cpuIdleVi[2] = {10.6, 13.0}, cpuOtherRowIdle[2] = {3.9, 3.2};
     //a data cache line written back before the fill that takes its place: beside a triangle or a rectangle 1.4 clocks
     //more than the frame's average gives (scaled with the VI), beside any other command 6.2 clocks more (task_timing v62)
     f64    cpuWriteBack = 1.4, cpuWriteBackIdle = 6.2;
