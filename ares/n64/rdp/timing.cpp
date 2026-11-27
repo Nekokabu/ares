@@ -168,6 +168,18 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
     else if((timing.depthSeen || timing.depthLast) && megabyte == (timing.depthAddress & 0xffffff) >> 20) place = timing.cpuDepth[placeKind];
     else if(!command.source && megabyte == (u32)command.current >> 20) place = timing.cpuList[placeKind];
     if(vi.picture() && megabyte == ((u32)vi.io.dramAddress & 0xffffff) >> 20) extra = (vi.io.antialias < 2 ? timing.cpuVi[placeKind] : timing.cpuViAA2[placeKind]) * timing.viPicture;
+    //task_timing v64 to v66 (console): one data fill a round in line order, read from megabyte N of the game's image,
+    //the VI off (VI_CTRL = 0) and on. What the megabyte adds to the fill in a megabyte no one uses, in clocks:
+    //  depth buffer: beside wide spans +7.3 to +9.4 (+6.1 to +7.3 with two fills a round), spans up to 8 pixels
+    //    +5.4 to +6.1, up to 2 pixels +4.2 to +6.1, beside a load, a sync or a state command +0.3 to +2.1;
+    //  colour buffer: +7.4 to +8.9, +5.8 to +6.5, +3.4 to +5.6, and +2.7 to +4.2;
+    //  what the VI shows: +2.4 to +3.5 beside a triangle (cpuVi) and +5.7 to +7.2 beside a load or a state command.
+    //One amount for all triangles (the wide ones lose more, the small ones less) and one for the other commands.
+    if(same && !drawing) {
+      if(megabyte == (timing.colorAddress & 0xffffff) >> 20) place = timing.cpuColorIdle;
+      else if((timing.depthSeen || timing.depthLast) && megabyte == (timing.depthAddress & 0xffffff) >> 20) place = timing.cpuDepthIdle;
+      if(extra > 0.0 && vi.io.antialias < 2) extra = timing.cpuViIdle * timing.viPicture;
+    }
     return (base + lineSize + place + task) * scale + otherRow + extra;
   }
   if(kind < CpuUncachedWrite && address < 0x0080'0000) {
@@ -464,6 +476,11 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
     if((timing.colorAddress & 0xffffff) >> 20 == megabyte) share += timing.viSpanColour;
     if(timing.cycleType < 2 && (timing.zCompare || timing.zUpdate) && (timing.depthAddress & 0xffffff) >> 20 == megabyte) share += timing.viSpanDepth;
   }
+  //the blended texture rectangles of Beetle Adventure Racing's captions and HUD (2-cycle, IMAGE_READ, no depth) lose
+  //much less to the VI than a triangle's spans: the tail of two lists, 91 / 180 such rectangles and their texture
+  //loads, takes 1.097 / 1.095 times as long with the VI on (task_timing v56, v57, v64, v65; 1.145 / 1.139 without
+  //this factor, 1.097 / 1.091 with it)
+  if(rectangle && timing.cycleType < 2 && timing.imageRead && !timing.zCompare && !timing.zUpdate && vi.io.antialias < 2) share *= timing.viRectBlend;
   cost = timingVi(cost * timingScale(timing.memoryBound), share);
   if(timing.memoryBound) {
     cost += timing.spanPenalty;

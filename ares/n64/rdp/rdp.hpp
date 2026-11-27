@@ -164,6 +164,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //part. With it showing the megabyte of the depth buffer, the spans that use depth +0.039 (0.29), the others
     //nothing, and the fill that clears the depth buffer 1.206. Donkey Kong 64 has both frame buffers in megabyte 0;
     //Beetle Adventure Racing draws in megabyte 1 or 2 while the VI shows the other (1.135 to 1.146 there, v51).
+    f64    viRectBlend = 0.37;     //the VI's part of a span of a blended rectangle without depth, times this (AA modes 0 / 1; task_timing v56 / v57 / v64 / v65)
     f64    viSpanColour = 0.32;    //added to the VI's part of a span whose colour image is in the megabyte the VI shows (AA modes 0 / 1)
     f64    viSpanDepth = 0.29;     //and of a span that reads or writes the depth buffer, when that is in the megabyte the VI shows
     f64    viWidthScale = 1.77;    //AA 0/1: the factor over 1 grows by this per 640 bytes of line above 640: (1.324-1)/(1.117-1) = 1 + 1.77*(1280/640-1)
@@ -216,8 +217,10 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //of the depth buffer of a list that uses depth (+1.3 / 1.7, +3.1 / 3.7, a store +2.9 / 4.4); and, in clocks of that
     //VI mode, the megabyte the VI shows (AA 0/1: +0.7, +1.8, a store +0.9; the MGC demo's AA 2: +0.4, +0.85, +0.6)
     f64    cpuList[3]  = {0.45, 0.5, 0.0};
-    f64    cpuColor[3] = {2.4, 4.8, 1.9};  //[1]: fills in the row used last (task_timing v35; 5.8 from rdp_timing v58)
-    f64    cpuDepth[3] = {1.5, 3.4, 2.15};
+    f64    cpuColor[3] = {2.4, 5.8, 1.9};  //[1]: fills in the row used last beside a triangle or a rectangle (task_timing v64 to v66; 4.8 from v35, 5.8 from rdp_timing v58)
+    f64    cpuDepth[3] = {1.5, 5.5, 2.15};  //[1]: as cpuColor[1] (task_timing v64 to v66; 3.4 before)
+    //the same fills beside a load, a sync or a state command; cpuViIdle: in the megabyte the VI shows (x viPicture)
+    f64    cpuColorIdle = 2.8, cpuDepthIdle = 1.2, cpuViIdle = 5.5;
     f64    cpuVi[3]    = {0.72, 2.6, 0.2}, cpuViAA2[3] = {0.38, 0.85, 0.2};  //[1]: 2.6 = task_timing v35 (1.8 from rdp_timing v59)
     //what a cache line fill costs the RDP also depends on what the RDP is doing meanwhile (rdp_timing v60 to v73: the
     //CPU's fills beside 78 game lists and variants of them, and beside lists of one kind of work each, VI off, in a
