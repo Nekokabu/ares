@@ -21,8 +21,14 @@ auto RDP::readWord(u32 address, Thread& thread) -> u32 {
       auto& t = timing;
       while(t.rangeCount > 1 && t.ranges[t.rangeHead].after + t.delayed <= t.completed) { t.rangeHead = (t.rangeHead + 1) & 4095; t.rangeCount--; }
       if(t.rangeCount) {
-        //the command in work has been fetched whole
-        data.bit(0,23) = t.ranges[t.rangeHead].end & ~7;
+        //the command in work has been fetched whole, and what follows it up to FetchAhead bytes on is in the RDP's
+        //command buffer already. Those bytes follow the stream: past the end of the range before a new DPC_START
+        //they come from the new range
+        auto& range = t.ranges[t.rangeHead];
+        u32 position = range.end + Timing::FetchAhead;
+        if(range.segment == t.segment) { if(position > command.current) position = command.current; }
+        else if(position > t.wrapEnd) { position = t.wrapStart + (position - t.wrapEnd); if(position > command.current) position = command.current; }
+        data.bit(0,23) = position & ~7;
       }
     }
     if(&thread == &cpu) cpu.forceSynchronize();
@@ -94,7 +100,7 @@ auto RDP::writeWord(u32 address, u32 data_, Thread& thread) -> void {
   if(address == 1) {
     //DPC_END
     command.end = data.bit(0,23) & ~7;
-    if(command.startValid) timing.rangeFresh = 1;
+    if(command.startValid) { timing.rangeFresh = 1; timing.wrapEnd = command.current; timing.wrapStart = command.start; timing.segment++; }
     if(command.startValid) {
       command.current = command.start;
       command.startValid = 0;

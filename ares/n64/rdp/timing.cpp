@@ -944,7 +944,7 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
   }
   if(fresh) { t.rangeFreshBefore = before; t.rangeFresh = 0; }
   if(t.rangeCount == 4096) { t.rangeHead = (t.rangeHead + 1) & 4095; t.rangeCount--; }
-  t.ranges[(t.rangeHead + t.rangeCount) & 4095] = {start, end, before, after, fresh, kind};
+  t.ranges[(t.rangeHead + t.rangeCount) & 4095] = {start, end, before, after, fresh, kind, t.segment};
   t.rangeCount++;
 }
 

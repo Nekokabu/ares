@@ -401,7 +401,17 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //work ('before' and 'after' leave the delays out) and are compared with the completed work less the
     //delays so far.
     enum : u32 { KindNone, KindLargeTriangle, KindSmallTriangle, KindFillRectangle, KindTextureRectangle, KindUnknown };
-    struct Range { u32 start, end; u64 before, after; bool fresh; u8 kind; };  //kind: what the command draws (timingKind)
+    struct Range { u32 start, end; u64 before, after; bool fresh; u8 kind; u32 segment; };  //kind: what the command draws (timingKind); segment: see below
+    //The RDP's command buffer. A frozen RDP that is handed a list stands with DPC_CURRENT 240 bytes behind DPC_START:
+    //30 words taken in before anything is in work (task_timing v83). While it works the pointer moves ten words at a
+    //time (task_timing v56 to v71), so 21 to 30 words behind the command in work are fetched: 25 words here.
+    //F3DEX2 waits for DPC_CURRENT before it rewinds its 8 KiB output buffer, so the RSP goes on that much earlier:
+    //with the pointer at the end of the command in work the RSP of three tasks of Beetle Adventure Racing's second
+    //scene took 0.6 to 1.3% longer than on the console, with it 25 words on -0.2 to +0.9% (task_timing v86, the
+    //task with the game's VI; tasks of mostly small triangles do not change)
+    enum : u32 { FetchAhead = 200 };
+    u32    segment;                //counts the DPC_STARTs taken; a record belongs to the range of its segment
+    u32    wrapEnd, wrapStart;     //where the range before the last DPC_START ended, and where the new one starts
     Range  ranges[4096];
     u32    rangeHead, rangeCount;
     u32    rangeCursor;            //the address of the next command of the range in work

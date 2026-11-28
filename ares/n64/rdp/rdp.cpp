@@ -31,6 +31,7 @@ auto RDP::crash(const char *reason) -> void {
   timing.syncQueued = 0;
   timing.rangeCount = 0;
   timing.rangeCursor = 0;
+  timing.segment = timing.wrapEnd = timing.wrapStart = 0;
   timing.delayed = 0;
   timing.rangeFresh = 0;
   timing.rangeFreshBefore = 0;
