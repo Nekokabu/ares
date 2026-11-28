@@ -202,7 +202,7 @@ auto CPU::rdpBusyStall(u32 cycles, f64 rdpClocks, u32 kind, u32 address) -> u32 
     total += stall;
   }
   if(rdp.timing.enable && rsp.dma.busy.any()) {  //an SP DMA in flight: the two transfers delay each other (rsp_timing v19)
-    rsp.dma.clock -= RSP::DmaCpuPenaltyClocks;
+    rsp.dma.clock -= kind == RDP::CpuWriteBack ? RSP::DmaCpuPenaltyWriteBack : RSP::DmaCpuPenaltyClocks;
     total += RSP::DmaCpuStallCycles;
   }
   if(rdp.timing.enable && rdp.timing.pending && !rdp.command.freeze) {

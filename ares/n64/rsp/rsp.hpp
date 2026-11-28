@@ -293,7 +293,11 @@ struct RSP : Thread, Memory::RCP<RSP> {
   //it by about 18 RCP clocks while that transfer itself waits about 19 CPU cycles (a 3.5 KiB DMA beside a
   //CPU chasing pointers takes 1.94x as long, and the CPU's fills 65 cycles instead of 46)
   static constexpr f64 DmaViFactor = 1.12, DmaViFactorAA3 = 1.04;
-  enum : u32 { DmaCpuPenaltyClocks = 54, DmaCpuStallCycles = 19 };  //54 system clocks = 18 RCP clocks
+  //task_timing v30 read again (console): the task alone (the RDP frozen) beside a loop that waits on the Cause register
+  //and makes one transfer a round loses 0.9 to 1.3 ticks of Count a round to a data or an instruction fill and 1.6
+  //to 2.1 to a store (a fill and a write-back); with 54 clocks for every transfer the model lost 1.2 to 1.5 and 2.7
+  //to 3.3. A fill sets the DMA back 45 system clocks, a write-back 31.
+  enum : u32 { DmaCpuPenaltyClocks = 45, DmaCpuPenaltyWriteBack = 31, DmaCpuStallCycles = 19 };
   auto dmaQueue(u32 clocks, Thread& thread, u32 head = 0) -> void;
   auto dmaData() -> bool { return dma.busy.any() && dma.clock >= dma.data; }  //the bytes are moving
   auto dmaStep(u32 clocks) -> void;
