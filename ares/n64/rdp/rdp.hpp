@@ -219,13 +219,24 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //[1], task_timing v73, the same way with one instruction line a round: 1.7 to 2.4 clocks for the next line and
     //6.5 to 7.1 for a line 8 KiB on; with the game's VI 3.9 to 4.5 and 9.6 to 10.3 (before: 0.7, 13.0, 3.2 from
     //task_timing v61, a loop of the first kind).
-    f64    cpuIdle[2] = {2.1, 2.1}, cpuIdleVi[2] = {10.6, 5.6}, cpuOtherRowIdle[2] = {3.9, 4.6};
+    //task_timing v83: in those rows the console still drew the list's first screen clear. A frozen RDP takes the
+    //first 30 words of a list into its command buffer as they are handed over, and the test ROM turned the triangles
+    //and rectangles into No_Op words in RDRAM afterwards; the clear is word 27 of these lists and takes 15% of the
+    //row's time, with the fills beside it costing what they cost beside drawing. With the model running those 30 words
+    //as the console does (harness, ARES_PREFETCH), the values that give the rows of task_timing v72 and v73 are lower
+    //(before: 2.1, 10.6, 3.9 and 2.1, 5.6, 4.6). Console / model, clocks a fill, three lists: data, VI off 2.34 2.28
+    //1.72 / 2.24 2.17 1.90, another row 6.32 6.11 5.44 / 6.14 6.06 5.73, the game's VI 5.96 6.67 5.93 / 6.24 6.19 6.05
+    //and 10.85 11.34 10.76 / 11.01 10.95 10.74; instructions, VI off 2.37 2.20 1.74 / 2.24 2.16 1.87, 8 KiB on 7.06
+    //6.72 6.47 / 6.87 6.80 6.55, the game's VI 4.50 4.14 3.87 / 4.36 4.24 3.91 and 10.32 9.77 9.64 / 10.01 9.91 9.61
+    f64    cpuIdle[2] = {1.55, 1.45}, cpuIdleVi[2] = {11.4, 5.1}, cpuOtherRowIdle[2] = {3.8, 4.8};
     //a data cache line written back before the fill that takes its place: beside a triangle or a rectangle 1.4 clocks
     //more than the frame's average gives (scaled with the VI), beside any other command 6.2 clocks more (task_timing v62)
     //task_timing v73: a store a round to a line not in the cache (a fill, and 512 rounds later the write-back) beside
     //the lists without triangles and rectangles, the loop touching the bus for the store only: 6.9 to 7.5 clocks a
     //round, where 6.2 for the write-back (task_timing v62, a loop that read DPC_CURRENT every round) gave 12.3 to 13.4
-    f64    cpuWriteBack = 1.4, cpuWriteBackIdle = 0.7;
+    //task_timing v83 (the first clear of those lists was drawn on the console, see cpuIdle): -0.6, that is less than
+    //the frame's average gives. Stores, VI off, console 7.49 7.07 6.92 clocks a round (0.7 gave 8.88 8.86 8.81)
+    f64    cpuWriteBack = 1.4, cpuWriteBackIdle = -0.6;
     f64    cpuDrawTrim = 0.8, cpuDrawTrimVi = 1.0;  //a fill beside a triangle or a rectangle: 0.8 clocks less with the VI off, 0.4 with the games' VI (task_timing v72 to v74)
     f64    cpuDrawBase = 6.2;  //an instruction line fill beside a triangle or a rectangle, before the trim above; a data line cpuLineSize less (task_timing v75)
     //a cache line transfer that falls into an SP DMA costs the RDP that much more. task_timing v78, the
