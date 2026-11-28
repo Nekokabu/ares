@@ -127,8 +127,8 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
   f64 extra = 0.0, place = 0.0;
   if(kind == CpuRegisterRead) return timing.contendRegister * (1.0 + (viModeFactor() - 1.0) * timing.contendRegisterVi);
   f64 scale = contendScale(ContendCpu);
-  //a cache line transfer that falls into an SP DMA costs the RDP more; an RSP that merely runs changes nothing
-  //(task_timing v78)
+  //a cache line transfer that falls into an SP DMA costs the RDP more, the same with the VI on and off; an RSP that
+  //merely runs changes nothing (task_timing v78, v79)
   f64 task = kind <= CpuWriteBack && rsp.dma.busy.any() ? timing.cpuBesideDma : 0.0;
   //A cache line fill in the 2 KiB row of RDRAM the CPU used last in that megabyte is cheap, one in another row dear
   //(task_timing v31: lines up to 256 bytes apart 8.2 to 9.3 clocks, 2 KiB or more apart 12.6 to 14.1, in between in
@@ -194,7 +194,7 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
     //another row, instruction fills), with the game's VI +0.2 to +0.5 (four lists). The table (rdp_timing v60 to v73)
     //was measured with loads in a steady rhythm, which cost more than loads at uneven intervals (task_timing v37).
     f64 trim = drawing ? max(0.0, timing.cpuDrawTrim - timing.cpuDrawTrimVi * (scale - 1.0)) : 0.0;
-    return max(0.0, (base + lineSize + place + task) * scale + otherRow + extra - trim);
+    return max(0.0, (base + lineSize + place) * scale + task + otherRow + extra - trim);
   }
   if(kind < CpuUncachedWrite && address < 0x0080'0000) {
     u32 megabyte = address >> 20;
@@ -214,7 +214,7 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
   //20.9) and 12.9 (17.6).
   f64 writeBack = 0.0, writeBackIdle = 0.0;
   if(kind == CpuWriteBack) { if(timingDrawing()) writeBack = timing.cpuWriteBack; else writeBackIdle = timing.cpuWriteBackIdle; }
-  return (clocks + writeBack + place + task) * scale + extra + writeBackIdle;
+  return (clocks + writeBack + place) * scale + task + extra + writeBackIdle;
 }
 
 //'cost' clocks of work during which a CPU data / instruction cache line fill costs the RDP 'data' / 'instruction'
