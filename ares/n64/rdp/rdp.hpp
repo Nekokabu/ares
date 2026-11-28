@@ -228,10 +228,13 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    cpuWriteBack = 1.4, cpuWriteBackIdle = 0.7;
     f64    cpuDrawTrim = 0.8, cpuDrawTrimVi = 1.0;  //a fill beside a triangle or a rectangle: 0.8 clocks less with the VI off, 0.4 with the games' VI (task_timing v72 to v74)
     f64    cpuDrawBase = 6.2;  //an instruction line fill beside a triangle or a rectangle, before the trim above; a data line cpuLineSize less (task_timing v75)
-    //a cache line transfer while the RSP runs costs the RDP that much more (x the scale). task_timing v37 (loads at
-    //uneven intervals, three tasks, the games' VI): beside the task less beside the RDP alone 0.2 to 0.9 clocks, 0.47
-    //on average (0.6 x the scale = 0.83 before, from the steady loops of task_timing v30 to v35)
-    f64    cpuTask = 0.35;
+    //a cache line transfer that falls into an SP DMA costs the RDP that much more (x the scale). task_timing v78, the
+    //RDP alone on a finished list, data fills in a loop without a register read, the games' VI: beside an RSP in an
+    //empty loop a fill costs what it costs beside a halted RSP (7.77 / 7.64 / 8.25 against 7.76 / 7.62 / 8.26 clocks,
+    //three lists); beside the task's own transfers replayed end to end 1.9 to 2.3 clocks more (2.2 to 2.3 beside
+    //loads and state commands alone), and beside the task itself 0.4 to 0.7 more (0.47 in task_timing v37). One value
+    //for the fills that meet a transfer gives all three: 7.0 to 9.8 by row and list, 8.3 on average
+    f64    cpuBesideDma = 8.3;
     f64    contendCpuR = 5.9;      //an uncached CPU read of an RDRAM word (task_timing v29: 6.9 to 7.9 clocks beside a task in the 320x240 mode)
     //added by where the transfer is, for a data fill / an instruction fill / a write-back: the megabyte of the command
     //list (+0.3 to 0.9), of the colour buffer (data +2.3 to 2.7, instruction +4.3 to 7.0, a random store +2.9 to 6.2),

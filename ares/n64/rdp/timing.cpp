@@ -127,8 +127,9 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
   f64 extra = 0.0, place = 0.0;
   if(kind == CpuRegisterRead) return timing.contendRegister * (1.0 + (viModeFactor() - 1.0) * timing.contendRegisterVi);
   f64 scale = contendScale(ContendCpu);
-  //beside a running RSP task a cache line transfer costs a little more than beside the RDP alone (task_timing v30 to v35)
-  f64 task = kind <= CpuWriteBack && !rsp.status.halted ? timing.cpuTask : 0.0;
+  //a cache line transfer that falls into an SP DMA costs the RDP more; an RSP that merely runs changes nothing
+  //(task_timing v78)
+  f64 task = kind <= CpuWriteBack && rsp.dma.busy.any() ? timing.cpuBesideDma : 0.0;
   //A cache line fill in the 2 KiB row of RDRAM the CPU used last in that megabyte is cheap, one in another row dear
   //(task_timing v31: lines up to 256 bytes apart 8.2 to 9.3 clocks, 2 KiB or more apart 12.6 to 14.1, in between in
   //proportion to the rows crossed; v32: the same with up to 1000 CPU cycles between the fills; v34 / v35: the same in
