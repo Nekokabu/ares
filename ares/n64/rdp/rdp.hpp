@@ -96,6 +96,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
   auto timingPlacement(s32 row) -> f64;
   auto timingAudio(u32 address) -> void;
   auto timingDelay(f64 cycles) -> void;
+  auto timingKind() -> u32;
   auto timingDrawing() -> bool;
 
   //serialization.cpp
@@ -228,7 +229,16 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //1.72 / 2.24 2.17 1.90, another row 6.32 6.11 5.44 / 6.14 6.06 5.73, the game's VI 5.96 6.67 5.93 / 6.24 6.19 6.05
     //and 10.85 11.34 10.76 / 11.01 10.95 10.74; instructions, VI off 2.37 2.20 1.74 / 2.24 2.16 1.87, 8 KiB on 7.06
     //6.72 6.47 / 6.87 6.80 6.55, the game's VI 4.50 4.14 3.87 / 4.36 4.24 3.91 and 10.32 9.77 9.64 / 10.01 9.91 9.61
-    f64    cpuIdle[2] = {1.55, 1.45}, cpuIdleVi[2] = {11.4, 5.1}, cpuOtherRowIdle[2] = {3.8, 4.8};
+    //task_timing v84 and v85: with fill rectangles dearer than other drawing (cpuKind) the screen clear in those rows
+    //takes more of what they lose, and the loads and state commands less: 1.55, 1.45 -> 1.3, 1.3 (the VI terms keep
+    //the totals with the games' VI). Loads alone, direct (v85, VI off): 0.8 to 0.9 clocks a data fill, 1.3 to 1.4 an
+    //instruction fill; syncs and state commands alone 0.5 and 0.8 to 1.1
+    f64    cpuIdle[2] = {1.3, 1.3}, cpuIdleVi[2] = {12.0, 5.5}, cpuOtherRowIdle[2] = {3.8, 4.8};
+    //more for a fill beside a kind of drawing [data, instruction][Timing::Kind...]: large triangle, small triangle,
+    //fill rectangle. From task_timing v84 (regression over 90 rows, three lists, VI off and the games' VI; the rms of
+    //model - console over those rows goes from 0.57 to 0.32 clocks) and checked on the direct rows of task_timing v85
+    //(fill rectangles alone, texture rectangles alone, loads alone, the whole lists: rms 1.44 -> 0.76)
+    f64    cpuKind[2][6] = {{0.0, -0.3, 1.3, 1.6, 0.0, 0.0}, {0.0, -0.1, 0.6, 0.6, 0.0, 0.0}};
     //a data cache line written back before the fill that takes its place: beside a triangle or a rectangle 1.4 clocks
     //more than the frame's average gives (scaled with the VI), beside any other command 6.2 clocks more (task_timing v62)
     //task_timing v73: a store a round to a line not in the cache (a fill, and 512 rounds later the write-back) beside
@@ -390,7 +400,8 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //was queued last, 8 KiB of commands later (task_timing v51). So the records count the commands' own
     //work ('before' and 'after' leave the delays out) and are compared with the completed work less the
     //delays so far.
-    struct Range { u32 start, end; u64 before, after; bool fresh; bool drawing; };  //drawing: a triangle or a rectangle (timingDrawing)
+    enum : u32 { KindNone, KindLargeTriangle, KindSmallTriangle, KindFillRectangle, KindTextureRectangle, KindUnknown };
+    struct Range { u32 start, end; u64 before, after; bool fresh; u8 kind; };  //kind: what the command draws (timingKind)
     Range  ranges[4096];
     u32    rangeHead, rangeCount;
     u32    rangeCursor;            //the address of the next command of the range in work

@@ -194,7 +194,12 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
     //another row, instruction fills), with the game's VI +0.2 to +0.5 (four lists). The table (rdp_timing v60 to v73)
     //was measured with loads in a steady rhythm, which cost more than loads at uneven intervals (task_timing v37).
     f64 trim = drawing ? max(0.0, timing.cpuDrawTrim - timing.cpuDrawTrimVi * (scale - 1.0)) : 0.0;
-    return max(0.0, (base + lineSize + place) * scale + task + otherRow + extra - trim);
+    //task_timing v84 and v85 (console): the one value for all drawing is right beside large triangles only. Lists with
+    //one kind of drawing kept, data fills / instruction fills, VI off and the games' VI: beside triangles of up to 8
+    //lines a fill costs 1.9 to 2.4 / 0.8 to 1.4 clocks more, beside fill rectangles 1.5 to 1.9 / 0.1 to 0.6 more,
+    //beside large triangles 0.2 to 0.8 less / the same, beside texture rectangles 4 to 5 less (see timingDrawing)
+    f64 byKind = drawing ? timing.cpuKind[fill][timingKind()] : 0.0;
+    return max(0.0, (base + lineSize + place) * scale + task + otherRow + extra - trim + byKind);
   }
   if(kind < CpuUncachedWrite && address < 0x0080'0000) {
     u32 megabyte = address >> 20;
@@ -225,12 +230,19 @@ auto RDP::timingLoss(f64 cost, f64 data, f64 instruction) -> void {
   timing.lossWork += cost;
 }
 
-//is the command the RDP has in work a triangle or a rectangle? (the oldest unfinished record of the fetch pointer;
-//true when there is none, as after a state load)
-auto RDP::timingDrawing() -> bool {
+//the kind of the command the RDP has in work (the oldest unfinished record of the fetch pointer; KindUnknown when
+//there is none, as after a state load)
+auto RDP::timingKind() -> u32 {
   auto& t = timing;
   while(t.rangeCount > 1 && t.ranges[t.rangeHead].after + t.delayed <= t.completed) { t.rangeHead = (t.rangeHead + 1) & 4095; t.rangeCount--; }
-  return t.rangeCount ? t.ranges[t.rangeHead].drawing : true;
+  return t.rangeCount ? t.ranges[t.rangeHead].kind : (u32)Timing::KindUnknown;
+}
+
+//is it a triangle or a fill rectangle? Beside a texture rectangle a CPU transfer costs the RDP about what it costs
+//beside a load (task_timing v84 and v85), so that counts as no drawing here
+auto RDP::timingDrawing() -> bool {
+  u32 kind = timingKind();
+  return kind != Timing::KindNone && kind != Timing::KindTextureRectangle;
 }
 
 //another bus master held RDRAM for 'cycles' RDP clocks while the RDP had work in flight:
@@ -916,10 +928,15 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
   t.rangeCursor = end;
   bool fresh = t.rangeFresh;
   u32 code = ops[0] >> 56 & 0x3f;
-  bool drawing = (code >= 0x08 && code <= 0x0f) || code == 0x24 || code == 0x25 || code == 0x36;
+  //the kind of drawing, for what a CPU transfer beside it costs: a triangle of more than 8 lines, a smaller one, a
+  //fill rectangle, a texture rectangle (task_timing v84)
+  u8 kind = Timing::KindNone;
+  if(code >= 0x08 && code <= 0x0f) kind = (((i32)(ops[0] >> 32 << 18) >> 18) - ((i32)(ops[0] << 18) >> 18)) >> 2 > 8 ? Timing::KindLargeTriangle : Timing::KindSmallTriangle;
+  else if(code == 0x36) kind = Timing::KindFillRectangle;
+  else if(code == 0x24 || code == 0x25) kind = Timing::KindTextureRectangle;
   if(t.rangeCount && !fresh) {
     auto& last = t.ranges[(t.rangeHead + t.rangeCount - 1) & 4095];
-    if(last.drawing == drawing && last.end == start && last.after == before && (last.after - last.before) + (after - before) <= 256) {
+    if(last.kind == kind && last.end == start && last.after == before && (last.after - last.before) + (after - before) <= 256) {
       last.end = end;
       last.after = after;
       return;
@@ -927,7 +944,7 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
   }
   if(fresh) { t.rangeFreshBefore = before; t.rangeFresh = 0; }
   if(t.rangeCount == 4096) { t.rangeHead = (t.rangeHead + 1) & 4095; t.rangeCount--; }
-  t.ranges[(t.rangeHead + t.rangeCount) & 4095] = {start, end, before, after, fresh, drawing};
+  t.ranges[(t.rangeHead + t.rangeCount) & 4095] = {start, end, before, after, fresh, kind};
   t.rangeCount++;
 }
 
