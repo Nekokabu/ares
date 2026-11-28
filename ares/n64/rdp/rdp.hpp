@@ -228,7 +228,10 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    cpuWriteBack = 1.4, cpuWriteBackIdle = 0.7;
     f64    cpuDrawTrim = 0.8, cpuDrawTrimVi = 1.0;  //a fill beside a triangle or a rectangle: 0.8 clocks less with the VI off, 0.4 with the games' VI (task_timing v72 to v74)
     f64    cpuDrawBase = 6.2;  //an instruction line fill beside a triangle or a rectangle, before the trim above; a data line cpuLineSize less (task_timing v75)
-    f64    cpuTask = 0.6;          //a cache line transfer while the RSP runs: + 0.6 clocks (x the scale) (task_timing v30 to v35: beside the task against beside the RDP alone)
+    //a cache line transfer while the RSP runs costs the RDP that much more (x the scale). task_timing v37 (loads at
+    //uneven intervals, three tasks, the games' VI): beside the task less beside the RDP alone 0.2 to 0.9 clocks, 0.47
+    //on average (0.6 x the scale = 0.83 before, from the steady loops of task_timing v30 to v35)
+    f64    cpuTask = 0.35;
     f64    contendCpuR = 5.9;      //an uncached CPU read of an RDRAM word (task_timing v29: 6.9 to 7.9 clocks beside a task in the 320x240 mode)
     //added by where the transfer is, for a data fill / an instruction fill / a write-back: the megabyte of the command
     //list (+0.3 to 0.9), of the colour buffer (data +2.3 to 2.7, instruction +4.3 to 7.0, a random store +2.9 to 6.2),
