@@ -511,6 +511,8 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
   //loads, takes 1.097 / 1.095 times as long with the VI on (task_timing v56, v57, v64, v65; 1.145 / 1.139 without
   //this factor, 1.097 / 1.091 with it)
   if(rectangle && timing.cycleType < 2 && timing.imageRead && !timing.zCompare && !timing.zUpdate && vi.io.antialias < 2) share *= timing.viRectBlend;
+  //so does a 2-cycle triangle without depth (task_timing v88)
+  if(!rectangle && timing.cycleType == 1 && !timing.zCompare && !timing.zUpdate && vi.io.antialias < 2) share *= timing.viTriangleNoDepth;
   cost = timingVi(cost * timingScale(timing.memoryBound), share);
   if(timing.memoryBound) {
     cost += timing.spanPenalty;

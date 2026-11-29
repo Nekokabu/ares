@@ -166,6 +166,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //nothing, and the fill that clears the depth buffer 1.206. Donkey Kong 64 has both frame buffers in megabyte 0;
     //Beetle Adventure Racing draws in megabyte 1 or 2 while the VI shows the other (1.135 to 1.146 there, v51).
     f64    viRectBlend = 0.37;     //the VI's part of a span of a blended rectangle without depth, times this (AA modes 0 / 1; task_timing v56 / v57 / v64 / v65)
+    f64    viTriangleNoDepth = 0.39;  //the VI's part of a span of a 2-cycle triangle without depth, times this (AA modes 0 / 1): the 25 triangles without depth compare or update of a Beetle Adventure Racing list, drawn alone, take 3592 ticks longer with the game's VI than with the VI off; with the whole part 9230 (task_timing v88)
     f64    viSpanColour = 0.32;    //added to the VI's part of a span whose colour image is in the megabyte the VI shows (AA modes 0 / 1)
     f64    viSpanDepth = 0.29;     //and of a span that reads or writes the depth buffer, when that is in the megabyte the VI shows
     f64    viWidthScale = 1.77;    //AA 0/1: the factor over 1 grows by this per 640 bytes of line above 640: (1.324-1)/(1.117-1) = 1 + 1.77*(1280/640-1)
