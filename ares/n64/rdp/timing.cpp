@@ -193,7 +193,10 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
     //rectangles loses. Model - console: VI off +0.8 clocks (three lists; data fills in the row used last and in
     //another row, instruction fills), with the game's VI +0.2 to +0.5 (four lists). The table (rdp_timing v60 to v73)
     //was measured with loads in a steady rhythm, which cost more than loads at uneven intervals (task_timing v37).
-    f64 trim = drawing ? max(0.0, timing.cpuDrawTrim - timing.cpuDrawTrimVi * (scale - 1.0)) : 0.0;
+    //task_timing v96 (console; fills at uneven intervals): with the VI off the fill costs what the table says (model -
+    //console -0.9 to -0.6 clocks with the trim, +0.3 to 0.0 without; the rows of v72 to v74 were locked to one phase by
+    //their steady rhythm). With the game's VI the trim stays (-0.1 to +0.1).
+    f64 trim = drawing && vi.picture() ? max(0.0, timing.cpuDrawTrim - timing.cpuDrawTrimVi * (scale - 1.0)) : 0.0;
     //task_timing v84 and v85 (console): the one value for all drawing is right beside large triangles only. Lists with
     //one kind of drawing kept, data fills / instruction fills, VI off and the games' VI: beside triangles of up to 8
     //lines a fill costs 1.9 to 2.4 / 0.8 to 1.4 clocks more, beside fill rectangles 1.5 to 1.9 / 0.1 to 0.6 more,
