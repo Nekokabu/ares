@@ -329,6 +329,15 @@ struct RDP : Thread, Memory::RCP<RDP> {
     f64    blendOnlyTri = -27.0;     //clocks per blend-only triangle beyond its spans (rdp_timing v75: 4719 triangles of the MGC 2011 demo timed one by one)
     f64    depthSpan = 14.3;         //a depth span is this much cheaper than the tables + spanPenalty (rdp_timing v49/v50: 10, measured 7 to 16; 14.3 with the first and last rows counted: 4027 triangles timed one by one, task_timing v49 / rdp_timing v75)
     f64    depthSpanWide = 9.0;      //the same for a colour image wider than 320 pixels (rdp_timing v50: 5; v75: 9)
+    //2-cycle depth triangles in the place they have in a game's list (task_timing v89: four lists of Beetle Adventure Racing cut
+    //after every 16th drawing command, 1756 commands; v88 has the same triangles alone)
+    f64    depthWriteTri = -31.0;    //clocks per triangle with Z_COMPARE and Z_UPDATE but no IMAGE_READ beyond its spans (21 steps of such triangles: 31.7; v56 to v58, every command timed: 32)
+    f64    hiddenTri = 36.0;         //clocks more for a triangle with Z_UPDATE whose spans all fail the depth test
+    f64    compareSpan = 6.0;        //a passing compare-only blended span (IMAGE_READ, Z_COMPARE, no Z_UPDATE) is this much cheaper than rdp_timing v50's rows (20 steps: 5.8 a span)
+    f64    compareSpanWide = 0.48;   //and this much per pixel beyond 64 (v50 measured up to 64; v88: 294 spans of 85 pixels 17 clocks a span cheaper)
+    f64    depthReadScale = 1.03;    //the passing share of a span with IMAGE_READ, Z_COMPARE and Z_UPDATE costs this much more than the tables say (steps of passing triangles: 2.8% short)
+    f64    blendRectScale = 1.04;    //the spans of a blended rectangle without depth (144 texture rectangles, 3 rows of 275 pixels: 4.1% short)
+    u32    spanHidden = 0;           //spans of the triangle in work that failed the depth test as a whole
     f64    roundRow = 146.0;         //clocks a triangle row walked all the way round costs beyond its 4096 pixels (task_timing v49)
     f64    rowAbove = 9.16;          //clocks per triangle row above the scissor (rdp_timing v50: 9.0 on DPC_CLOCK)
     f64    clipRow = 11.0;           //clocks for a triangle row with no pixel inside the scissor (rdp_timing v48; v36: 88 for an 8-row triangle off screen)

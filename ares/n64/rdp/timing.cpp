@@ -445,6 +445,7 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
   bool zDepth = timing.cycleType < 2 && (timing.zCompare || timing.zUpdate);
   bool zKnown = zDepth && timing.zShadow && timing.zPassAuto && timing.spanZKnown;
   u32 zPassed = zKnown ? zShadowTest(x, y, pixels) : pixels;
+  if(zKnown && zPassed == 0) timing.spanHidden++;
   f64 zShare = zKnown ? (f64)zPassed / pixels : timing.zPassFraction;  //passing pixels
   f64 zHidden = zKnown ? (zPassed == 0 ? 1.0 : 0.0) : 1.0 - timing.zPassFraction;  //the whole span fails
   if(timing.cycleType < 2 && (timing.zCompare || timing.zUpdate)) {
@@ -499,6 +500,9 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
       };
       f64 f = w <= (s32)timing.zFailWidth || (zKnown && zPassed == 0) ? 1.0 - zHidden : 1.0;  //a wide span failing as a whole: as above
       cost += lerp(23.0, 23.2, 28.0, 35.1, 49.2, 79.8) * f + lerp(7.6, 5.4, 6.7, 7.8, 12.6, 13.7) * (1.0 - f);
+      //in 2-cycle mode, in a game's list, the passing span is 6 clocks cheaper than that, and beyond 64 pixels it grows
+      //half as fast (task_timing v88 / v89)
+      if(timing.cycleType == 1) cost -= (timing.compareSpan + (w > 64 ? timing.compareSpanWide * (w - 64) : 0.0)) * f;
       compareBlend = true;
     } else {
       auto partial = timing.zCompare ? RDP_TM_1CYC16_ZCMP : RDP_TM_1CYC16_ZUPD;
@@ -509,6 +513,11 @@ auto RDP::timingSpan(s32 x, s32 y, u32 pixels, bool rectangle) -> f64 {
       if(timing.zCompare && w <= (s32)timing.zFailWidth) cost += (fail - scaled - (stride > 640 ? 6.0 : 3.0)) * zHidden;
     }
   }
+
+  //2-cycle spans in a game's list against the tables (task_timing v89): the passing pixels of a span that reads the
+  //colour image and updates the depth buffer, and the spans of a blended rectangle without depth
+  if(timing.cycleType == 1 && timing.zCompare && timing.zUpdate && timing.imageRead) cost *= 1.0 + (timing.depthReadScale - 1.0) * (zKnown ? zShare : 1.0);
+  if(rectangle && timing.cycleType == 1 && timing.imageRead && !timing.zCompare && !timing.zUpdate) cost *= timing.blendRectScale;
 
   //other bus masters (CPU, RSP, VI) lengthen every span: measured as a factor on the span
   f64 pipe = pixels * timing.pipeCycles;
@@ -642,6 +651,7 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
   f64 fxm = xm / 65536.0, fdxmdy = dxmdy / 65536.0;
   f64 fxl = xl / 65536.0, fdxldy = dxldy / 65536.0;
 
+  timing.spanHidden = 0;
   s32 rowStart = (s32)floor(fyh);
   s32 rowEnd   = (s32)ceil(fyl);
   //rows cut off by the scissor in Y: the RDP steps a triangle down from its top one row at a time and stops at
@@ -796,6 +806,12 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
   if(timing.antialias && timing.cycleType == 0) cycles += timing.aaSpanCost * (f64)spans;
   //a blend-only triangle (IMAGE_READ, no depth)
   if(timing.memoryBound && !(timing.zCompare || timing.zUpdate) && timing.cycleType < 2) cycles += timing.blendOnlyTri;
+  //a 2-cycle depth triangle: one whose spans all fail the depth test takes 36 clocks more than its spans say (with
+  //Z_UPDATE), one without IMAGE_READ that draws 31 clocks less (task_timing v89)
+  if(timing.cycleType == 1 && timing.zCompare && timing.zUpdate && spans) {
+    if(timing.spanHidden >= spans) cycles += timing.hiddenTri;
+    else if(!timing.imageRead) cycles += timing.depthWriteTri;
+  }
   if(!timing.memoryBound && timing.cycleType < 2) {
     //a write-only triangle (no image read, no depth): the texture words add 6 clocks to an 8-row triangle
     //(rdp_timing v44/v47/v48: 33.4 against 32.7 clocks per span with and without texture)
