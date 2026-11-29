@@ -195,8 +195,8 @@ auto CPU::icacheFillLine(u64 vaddr, u32 paddr) -> void {
 
 auto CPU::rdpBusyStall(u32 cycles, f64 rdpClocks, u32 kind, u32 address) -> u32 {
   u32 total = 0;
-  if(rdp.timing.enable && vi.picture() && vi.io.antialias < 2) {  //the VI's three-line fetch, while it reads the picture
-    viStallCarry += viStallCycles * rdp.timing.viPicture;
+  if(rdp.timing.enable && vi.picture() && (vi.io.antialias < 2 || kind <= RDP::CpuWriteBack)) {  //the VI's fetch, while it reads the picture (AA mode 2 / 3: cached transfers only, one value)
+    viStallCarry += (vi.io.antialias < 2 ? viStallCycles : ViStallAA2) * rdp.timing.viPicture;
     u32 stall = (u32)viStallCarry;
     viStallCarry -= stall;
     total += stall;
@@ -207,8 +207,8 @@ auto CPU::rdpBusyStall(u32 cycles, f64 rdpClocks, u32 kind, u32 address) -> u32 
   }
   if(rdp.timing.enable && rdp.timing.pending && !rdp.command.freeze) {
     rdp.timingDelay(rdp.timingCpu(kind, rdpClocks, address));  //and the RDP loses the bus for the transfer
-    if(kind <= RDP::CpuInstructionFill && !(vi.picture() && vi.io.antialias >= 2)) {  //a fill: the average over the phases of the RDP's bus use (FillStall)
-      fillStallCarry += FillStall[kind == RDP::CpuInstructionFill][!rdp.timingDrawing()][vi.picture()];
+    if(kind <= RDP::CpuInstructionFill) {  //a fill: the average over the phases of the RDP's bus use (FillStall)
+      fillStallCarry += FillStall[kind == RDP::CpuInstructionFill][!rdp.timingDrawing()][vi.picture() ? (vi.io.antialias >= 2 ? 2 : 1) : 0];
       u32 stall = (u32)fillStallCarry;
       fillStallCarry -= stall;
       total += stall;

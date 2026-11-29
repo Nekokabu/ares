@@ -73,7 +73,8 @@ struct CPU : Thread {
   //of the time with the game's VI is blanking, hence the values for the picture below. The write-back stays, and so
   //do the 6 / 4 while the VI reads the picture in a mode without the three-line fetch (not measured).
   //[data, instruction][beside drawing, beside another command][VI off or blanking, the VI reading the picture]
-  static constexpr f64 FillStall[2][2][2] = {{{4.8, 5.95}, {3.7, 5.6}}, {{4.6, 5.95}, {4.5, 5.9}}};
+  static constexpr f64 FillStall[2][2][3] = {{{4.8, 5.95, 5.9}, {3.7, 5.6, 4.45}}, {{4.6, 5.95, 5.4}, {4.5, 5.9, 4.85}}};
+  static constexpr f64 ViStallAA2 = 0.83;  //cycles a cached transfer waits for the VI in the picture of AA mode 2 or 3 (x viPicture; task_timing v100, v101: 0.44 tick a transfer over the field)
   f64  fillStallCarry = 0.0;
   //What a line transfer takes with the RCP idle depends on the 2 KiB row of RDRAM it falls in (cpu_timing v19, 256
   //transfers timed with the COP0 count, VI off): in the row the CPU used last in that megabyte a data line fills in
