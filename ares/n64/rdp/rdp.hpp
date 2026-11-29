@@ -98,6 +98,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
   auto timingDelay(f64 cycles) -> void;
   auto timingKind() -> u32;
   auto timingDrawing() -> bool;
+  auto timingWriteOnly() -> bool;
 
   //serialization.cpp
   auto serialize(serializer&) -> void;
@@ -185,6 +186,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //320x240 mode, none for an MI register). task_timing v23 had measured this as a loss "while the RSP runs": its
     //loop read SP_STATUS all the time. With the VI: x (1 + (VI factor - 1) x contendRegisterVi)
     f64    contendRegister = 0.375, contendRegisterVi = 6.4;
+    f64    dmaWriteOnly = 0.55, dmaWriteOnlyVi = 0.75;  //an SP DMA while the RDP draws a 2-cycle triangle that neither reads the colour image nor uses depth costs it this share (VI off / while the VI reads the picture; task_timing v93)
     f64    dmaColor = 4.7, dmaDepth = 4.3;
     f64    dmaVi = 3.0, dmaViWrite = 1.9, dmaViUnit = 0.063, dmaViGap = 3.0, dmaViGapWrite = 1.9;
     f64    dmaViAA2 = 1.5, dmaViUnitAA2 = 0.023, dmaViGapAA2 = 1.1;
@@ -401,7 +403,7 @@ struct RDP : Thread, Memory::RCP<RDP> {
     //was queued last, 8 KiB of commands later (task_timing v51). So the records count the commands' own
     //work ('before' and 'after' leave the delays out) and are compared with the completed work less the
     //delays so far.
-    enum : u32 { KindNone, KindLargeTriangle, KindSmallTriangle, KindFillRectangle, KindTextureRectangle, KindUnknown };
+    enum : u32 { KindNone, KindLargeTriangle, KindSmallTriangle, KindFillRectangle, KindTextureRectangle, KindUnknown, KindWriteOnly = 0x80 };  //KindWriteOnly: a flag on a triangle's kind (timingWriteOnly)
     struct Range { u32 start, end; u64 before, after; bool fresh; u8 kind; u32 segment; };  //kind: what the command draws (timingKind); segment: see below
     //The RDP's command buffer. A frozen RDP that is handed a list stands with DPC_CURRENT 240 bytes behind DPC_START:
     //30 words taken in before anything is in work (task_timing v83). While it works the pointer moves ten words at a

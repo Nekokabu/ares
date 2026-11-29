@@ -235,7 +235,14 @@ auto RDP::timingLoss(f64 cost, f64 data, f64 instruction) -> void {
 auto RDP::timingKind() -> u32 {
   auto& t = timing;
   while(t.rangeCount > 1 && t.ranges[t.rangeHead].after + t.delayed <= t.completed) { t.rangeHead = (t.rangeHead + 1) & 4095; t.rangeCount--; }
-  return t.rangeCount ? t.ranges[t.rangeHead].kind : (u32)Timing::KindUnknown;
+  return t.rangeCount ? t.ranges[t.rangeHead].kind & 0x7f : (u32)Timing::KindUnknown;
+}
+
+//is it a 2-cycle triangle that only writes the colour image (no IMAGE_READ, no depth)? An SP DMA costs the RDP less
+//beside one (task_timing v93)
+auto RDP::timingWriteOnly() -> bool {
+  timingKind();
+  return timing.rangeCount && timing.ranges[timing.rangeHead].kind & Timing::KindWriteOnly;
 }
 
 //is it a triangle or a fill rectangle? Beside a texture rectangle a CPU transfer costs the RDP about what it costs
@@ -936,6 +943,7 @@ auto RDP::timingCommand(const u64* ops, u32 length) -> void {
   if(code >= 0x08 && code <= 0x0f) kind = (((i32)(ops[0] >> 32 << 18) >> 18) - ((i32)(ops[0] << 18) >> 18)) >> 2 > 8 ? Timing::KindLargeTriangle : Timing::KindSmallTriangle;
   else if(code == 0x36) kind = Timing::KindFillRectangle;
   else if(code == 0x24 || code == 0x25) kind = Timing::KindTextureRectangle;
+  if(code >= 0x08 && code <= 0x0f && t.cycleType == 1 && !t.imageRead && !t.zCompare && !t.zUpdate) kind |= Timing::KindWriteOnly;
   if(t.rangeCount && !fresh) {
     auto& last = t.ranges[(t.rangeHead + t.rangeCount - 1) & 4095];
     if(last.kind == kind && last.end == start && last.after == before && (last.after - last.before) + (after - before) <= 256) {

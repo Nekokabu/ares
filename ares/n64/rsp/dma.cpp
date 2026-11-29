@@ -44,6 +44,11 @@ auto RSP::dmaContention(bool start) -> f64 {
       else extra = t.dmaViAA2 + units * t.dmaViUnitAA2 + (gap >= 38 && dma.busy.read ? t.dmaViGapAA2 : 0.0);
     }
   }
+  //beside a write-only triangle the RDP loses about half of that, three quarters while the VI reads the picture: the 25
+  //triangles without depth of a Beetle Adventure Racing list (16 of them large and write-only) drawn alone, the task's
+  //transfers replayed beside them: 19 clocks a transfer with the VI off, 33 with the game's VI, where the model had
+  //37 and 44 (task_timing v93)
+  if(rdp.timingWriteOnly()) clocks *= vi.picture() ? t.dmaWriteOnlyVi : t.dmaWriteOnly;
   return clocks * rdp.contendScale(RDP::ContendDma) + extra * t.viPicture;
 }
 
