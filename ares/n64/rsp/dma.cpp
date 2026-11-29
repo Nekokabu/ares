@@ -24,7 +24,11 @@ auto RSP::dmaContention(bool start) -> f64 {
   u32 units = (dma.current.length + 8) / 8;
   f64 clocks = dma.busy.read ? t.contendDmaRead + units * t.contendDmaReadUnit : t.contendDmaWrite + units * t.contendDmaWriteUnit;
   u32 gap = dma.idle / 3;  //RDP clocks since the previous transfer ended
-  if(start && gap >= 38) clocks += (dma.busy.read ? t.contendDmaReadGap : t.contendDmaWriteGap) * log2((f64)(gap > 8192 ? 8192 : gap) / 38.0);
+  //not while the VI reads the picture in AA modes 0 / 1: a graphics task's own transfers, replayed by a microcode beside
+  //the RDP on the finished list with the pauses between them times 1 to 16 (four lists of Beetle Adventure Racing, its
+  //VI mode; 82 to 2400 transfers a row, counted), cost the RDP 39 to 62 clocks each whatever the pause; the term fitted
+  //to them comes out at -0.03 of this one (task_timing v91). With the VI off the same rows leave it undecided.
+  if(start && gap >= 38 && !(vi.picture() && vi.io.antialias < 2)) clocks += (dma.busy.read ? t.contendDmaReadGap : t.contendDmaWriteGap) * log2((f64)(gap > 8192 ? 8192 : gap) / 38.0);
   f64 extra = 0.0;
   if(start) {
     //where the transfer's RDRAM side is (rdp_timing v57, with the VI off and in the titles' VI modes): in the megabyte
