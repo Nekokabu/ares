@@ -63,6 +63,18 @@ struct CPU : Thread {
   auto icacheStall() -> void;
   auto icacheBusyStall(u32 paddr) -> u32;
   enum : u32 { ICacheFillStall = 6, DCacheFillStall = 4, DCacheWriteBackStall = 11 };
+  //What a cache line fill waits beside the busy RDP depends on when it comes: a loop with a steady rhythm locks to the
+  //RDP's bus use, and then either the CPU waits (5.2 ticks of Count for a data fill beside loads and state commands,
+  //the RDP losing 2.3 clocks) or it gets the bus at once and the RDP waits (1.4 ticks, 8.7 clocks); task_timing v95.
+  //A game's fills come at uneven intervals. task_timing v96 (console; pauses of a random length between the fills, two
+  //ranges, two lists of Beetle Adventure Racing; the same loop with the RCP at rest taken off) gives the average, in
+  //CPU cycles more than the 6 / 4 above: data fill +0.8 beside a triangle or a rectangle and -0.3 beside another
+  //command with the VI off, +1.8 and +1.4 with the game's VI; instruction fill -1.4 and -1.5, -0.2 and -0.3. A tenth
+  //of the time with the game's VI is blanking, hence the values for the picture below. The write-back stays, and so
+  //do the 6 / 4 while the VI reads the picture in a mode without the three-line fetch (not measured).
+  //[data, instruction][beside drawing, beside another command][VI off or blanking, the VI reading the picture]
+  static constexpr f64 FillStall[2][2][2] = {{{4.8, 5.95}, {3.7, 5.6}}, {{4.6, 5.95}, {4.5, 5.9}}};
+  f64  fillStallCarry = 0.0;
   //What a line transfer takes with the RCP idle depends on the 2 KiB row of RDRAM it falls in (cpu_timing v19, 256
   //transfers timed with the COP0 count, VI off): in the row the CPU used last in that megabyte a data line fills in
   //34.1 cycles and an instruction line in 43.6, in another row in 41.5 and 51.1 (lines 16 to 256 bytes apart the low
