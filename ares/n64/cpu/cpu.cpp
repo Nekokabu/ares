@@ -272,7 +272,9 @@ auto CPU::hazardCycles(u32 instruction, u32 next) -> u32 {
   if(nop == 0x02 || nop == 0x03) return cycles;  //j, jal: no register fields
   if(nop == 0x00) {
     u32 fn = next & 0x3f;
-    if(fn == 0x08 || fn == 0x09) return cycles;  //measured: lw ra; jr ra costs nothing extra
+    //jr and jalr on the register just loaded wait as well (task_timing v97: lw t1; jr t1; nop takes 4 cycles in a
+    //loop, as lw t1; nop; jr t1; nop does; a jr on a register loaded earlier takes 2)
+    if(fn == 0x08 || fn == 0x09) return cycles + (nrs == rt ? 1 : 0);
     return cycles + ((fn > 0x03 && nrs == rt) || nrt == rt ? 1 : 0);  //SLL/SRL/SRA: the rs field is not a register
   }
   if(nop == 0x10 || nop == 0x11 || nop == 0x12) return cycles + ((nrs == 4 || nrs == 5 || nrs == 6) && nrt == rt ? 1 : 0);  //mtc0, mtc1, ctc1 of the register
