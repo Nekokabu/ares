@@ -199,7 +199,13 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
     //lines a fill costs 1.9 to 2.4 / 0.8 to 1.4 clocks more, beside fill rectangles 1.5 to 1.9 / 0.1 to 0.6 more,
     //beside large triangles 0.2 to 0.8 less / the same, beside texture rectangles 4 to 5 less (see timingDrawing)
     f64 byKind = drawing ? timing.cpuKind[fill][timingKind()] : 0.0;
-    return max(0.0, (base + lineSize + place) * scale + task + otherRow + extra - trim + byKind);
+    //task_timing v95 (console): beside a 2-cycle triangle that neither reads the colour image nor uses depth (16 large
+    //ones open a frame of Beetle Adventure Racing's second scene) a transfer costs the RDP a fraction of that. The list
+    //with only these triangles left less the list without drawing, clocks a transfer, console / this model before:
+    //data fill in the row used last 1.1 / 5.0 (2.6 / 7.6 with the game's VI), in another row 2.3 / 9.4 (4.7 / 13.0),
+    //instruction fill 1.1 / 5.5 (2.1 / 8.2), store with its write-back 4.0 / 15.1 (8.4 / 20.8)
+    f64 writeOnly = drawing && timingWriteOnly() ? (vi.picture() ? timing.cpuWriteOnlyVi : timing.cpuWriteOnly) : 1.0;
+    return max(0.0, (base + lineSize + place) * scale + task + otherRow + extra - trim + byKind) * writeOnly;
   }
   if(kind < CpuUncachedWrite && address < 0x0080'0000) {
     u32 megabyte = address >> 20;
@@ -219,7 +225,8 @@ auto RDP::timingCpu(u32 kind, f64 clocks, u32 address) -> f64 {
   //20.9) and 12.9 (17.6).
   f64 writeBack = 0.0, writeBackIdle = 0.0;
   if(kind == CpuWriteBack) { if(timingDrawing()) writeBack = timing.cpuWriteBack; else writeBackIdle = timing.cpuWriteBackIdle; }
-  return (clocks + writeBack + place) * scale + task + extra + writeBackIdle;
+  f64 writeOnly = kind == CpuWriteBack && timingWriteOnly() ? (vi.picture() ? timing.cpuWriteOnlyVi : timing.cpuWriteOnly) : 1.0;  //v95
+  return ((clocks + writeBack + place) * scale + task + extra + writeBackIdle) * writeOnly;
 }
 
 //'cost' clocks of work during which a CPU data / instruction cache line fill costs the RDP 'data' / 'instruction'
