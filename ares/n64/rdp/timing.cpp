@@ -687,6 +687,27 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
     else { timing.spanDzdx = dzdx; timing.spanDz = (fabs(dzdx) + fabs(dzdy)) / 8192.0 + 1.0; }
   } else timing.spanZKnown = timing.zSourceT && (timing.zCompare || timing.zUpdate);
   if(!zbuffer && timing.spanZKnown) { timing.spanZ = (f64)timing.primZ * 65536.0; timing.spanDzdx = 0.0; timing.spanDz = 1.0; }
+  //a row in which no pixel is written (see Timing::emptyRow): the row's
+  //first sub-scanline lies above the triangle's top, or the span on it, its edges taken in eighths of a pixel (left
+  //down, right up), holds no whole pixel position
+  //where the rows and fixed costs below were measured: 1-cycle mode, no anti-aliasing, a colour image wider than 320 pixels
+  bool sampled = timing.cycleType == 0 && !timing.antialias && (timing.colorWidth + 1) * (timing.colorSize == 3 ? 4 : timing.colorSize == 2 ? 2 : 1) > 640;
+  auto rowSpan = [&](s32 x, s32 row, u32 pixels) -> f64 {
+    u32 hidden = timing.spanHidden;
+    f64 span = timingSpan(x, row, pixels);
+    if(!sampled || timing.spanHidden != hidden) return span;
+    f64 ys = row;
+    bool empty = ys < fyh || ys >= fyl;
+    if(!empty) {
+      f64 ea = fxh + fdxhdy * (ys - fyh);
+      f64 eb = ys < fym ? fxm + fdxmdy * (ys - fyh) : fxl + fdxldy * (ys - fym);
+      if(ea > eb) { f64 t = ea; ea = eb; eb = t; }
+      empty = ceil(ceil(eb * 8.0) / 8.0) - ceil(floor(ea * 8.0) / 8.0) <= 0.0;
+    }
+    if(!empty) return span;
+    span -= timing.emptyRow[timing.zUpdate ? 3 : timing.zCompare ? 2 : timing.imageRead ? 1 : 0];
+    return span < timing.clipRow ? timing.clipRow : span;
+  };
   u32 edgeSpans = 0, edgeWidest = 0, rounds = 0; f64 edgeCycles = 0.0;
   {
     //a row that is walked all the way round. The RDP walks a row from where the major edge (XH) stands on the row's
@@ -736,7 +757,7 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
         u32 pixels = px1 >= px0 ? px1 - px0 + 1 : 1;
         f64 ycz = yc < fyh ? fyh : fyl;
         if(zbuffer && !timing.zSourceT) timing.spanZ = zTop + dzde * (ycz - fyh) - dzdx * (fxh + fdxhdy * (ycz - fyh));
-        edgeCycles += timingSpan(px0, y, pixels); edgeSpans++; if(pixels > edgeWidest) edgeWidest = pixels;
+        edgeCycles += rowSpan(px0, y, pixels); edgeSpans++; if(pixels > edgeWidest) edgeWidest = pixels;
       }
     }
     //a row walked all the way round costs 128 to 161 clocks beyond its pixels (task_timing v49)
@@ -796,7 +817,7 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
     if(pixels > widest) widest = pixels;
     spans++;
     if(zbuffer && !timing.zSourceT) timing.spanZ = zTop + dzde * (yc - fyh) - dzdx * xMajor;
-    cycles += timingSpan((s32)floor(x0), row, pixels);
+    cycles += rowSpan((s32)floor(x0), row, pixels);
   }
   timing.spanZKnown = false;
   //per-primitive overhead (can be slightly negative: setup overlaps the previous primitive)
@@ -807,8 +828,16 @@ auto RDP::timingTriangle(const u64* ops, bool shade, bool texture, bool zbuffer)
   //span in 1-cycle mode (DK64 -3.2%) and nothing in 2-cycle mode (Beetle Adventure Racing: 0).
   if(timing.atomicPrim) cycles += timing.atomicCost;
   if(timing.antialias && timing.cycleType == 0) cycles += timing.aaSpanCost * (f64)spans;
-  //a blend-only triangle (IMAGE_READ, no depth)
-  if(timing.memoryBound && !(timing.zCompare || timing.zUpdate) && timing.cycleType < 2) cycles += timing.blendOnlyTri;
+  //a blend-only triangle (IMAGE_READ, no depth); the fixed costs of the kinds measured with strips: Timing::blendOnlyTri1
+  if(timing.memoryBound && !(timing.zCompare || timing.zUpdate) && timing.cycleType < 2) {
+    if(sampled) cycles += timing.blendOnlyTri1 + (texture ? timing.blendOnlyTexture : 0.0) - timing.blendOnlyRow * (f64)spans;
+    else cycles += timing.blendOnlyTri;
+  }
+  if(sampled && spans) {
+    if(timing.zUpdate) cycles += timing.depthTri1[1];
+    else if(timing.zCompare && timing.imageRead) cycles += timing.depthTri1[0];
+    else if(!timing.memoryBound) cycles += timing.writeOnlyTri1;
+  }
   //a 2-cycle depth triangle: one whose spans all fail the depth test takes 36 clocks more than its spans say (with
   //Z_UPDATE), one without IMAGE_READ that draws 31 clocks less (task_timing v89)
   if(timing.cycleType == 1 && timing.zCompare && timing.zUpdate && spans) {

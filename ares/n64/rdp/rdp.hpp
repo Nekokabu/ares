@@ -340,6 +340,33 @@ struct RDP : Thread, Memory::RCP<RDP> {
     u32    spanHidden = 0;           //spans of the triangle in work that failed the depth test as a whole
     f64    roundRow = 146.0;         //clocks a triangle row walked all the way round costs beyond its 4096 pixels (task_timing v49)
     f64    rowAbove = 9.16;          //clocks per triangle row above the scissor (rdp_timing v50: 9.0 on DPC_CLOCK)
+    //emptyRow: without anti-aliasing a 1-cycle span writes a pixel only where the pixel's own sample (the row's first
+    //sub-scanline at the whole pixel) lies between the edges. A row without such a sample is walked but nothing is
+    //written. Upright strips half a pixel wide, 8 and 30 rows high, cost 9.99 / 28.05 / 28.05 clocks a row where they
+    //miss the sample (write-only / blended / depth compare + write) and 14.94 / 40.32 / 53.28 where they hold it; a
+    //strip one pixel wide 15.65 / 44.76 / 57.20. A strip that begins between two rows has no first sub-scanline in
+    //its first row: 13 to 15 clocks less (write-only, blended), 19 with depth compare + blend, 29 with depth compare
+    //+ write (task_timing v105 to v107). The triangles of the MGC 2011 demo timed one by one show the same for the
+    //rows inside a triangle: 6.6 / 10.0 to 14.7 / 24 / 22 clocks (rdp_timing v75, 10301 triangles). Clocks saved by
+    //such a row: write-only, IMAGE_READ, Z_COMPARE + IMAGE_READ, Z_UPDATE; nothing is saved by a span the depth test
+    //hides. All of it was measured in a colour image 640 pixels wide; the 320-pixel-wide depth triangles of Donkey
+    //Kong 64 timed one by one do not show it (8 clocks a row at most), so it is applied to wider images only.
+    f64    emptyRow[4] = {5.7, 14.0, 22.0, 27.0};
+    //the fixed cost of a triangle of those kinds (1-cycle, no anti-aliasing, image wider than 320 pixels). Upright
+    //strips of 8 and 30 rows, 1 / 4 / 8 pixels wide, cost on the console (task_timing v107; clocks beyond the rows,
+    //and clocks a row): write-only -30 / -29 / -29 and 15.65 / 20.14 / 26.66 (the tables with writeOnlyTri: -34 / -50 /
+    //-46 and 15.77 / 20.33 / 26.77); blended -38 / -37 / -28 and 44.76 / 53.80 / 58.47, with a texture -36 / -33 / -29
+    //and 44.98 / 54.10 / 58.67 (the tables with blendOnlyTri: -62 and -82, 46.14 / 55.54 / 60.39); depth compare +
+    //blend -40 / -42 / -32 (-61); depth compare + write -27 / -29 / -21 (-55). The frame's own triangles kind by kind
+    //and whole lists (rdp_timing v75: a list takes the console about 10 clocks a triangle longer than its triangles
+    //timed one by one add up to) agree with: blended +36 and 1.5 less a row, +14 more with a texture; depth compare +
+    //blend +25, depth write +30, write-only +10. (A blended triangle without a texture that is followed by No_Ops is
+    //18 clocks cheaper than one followed by the next triangle, v107; these are the costs in a list of triangles.)
+    f64    blendOnlyTri1 = 9.0;
+    f64    blendOnlyTexture = 14.0;
+    f64    blendOnlyRow = 1.5;
+    f64    depthTri1[2] = {25.0, 30.0};
+    f64    writeOnlyTri1 = 10.0;
     f64    clipRow = 11.0;           //clocks for a triangle row with no pixel inside the scissor (rdp_timing v48; v36: 88 for an 8-row triangle off screen)
     f64    sameBankNarrow = 1.10;    //depth-tested span with the depth buffer in the colour buffer's megabyte of RDRAM, up to 8 px (rdp_timing v35)
     f64    sameBank1 = 1.20;         //the same, wider spans, 1-cycle
